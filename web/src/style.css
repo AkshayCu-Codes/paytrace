@@ -1,0 +1,10 @@
+body { font: 16px/1.5 system-ui, sans-serif; margin: 0; color: #1c2430; background: #fff; }
+main { max-width: 1000px; margin: 2rem auto; padding: 0 1rem; overflow-x: auto; }
+form { display: flex; flex-wrap: wrap; gap: 1rem; align-items: end; margin: 1.5rem 0; }
+label { display: grid; font-size: .85rem; }
+input, button { font: inherit; padding: .4rem .6rem; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+th, td { padding: .5rem; border-bottom: 1px solid #d8dde4; text-align: right; }
+th:first-child, td:first-child { text-align: left; }
+.balanced { color: #17693a; }
+.underpaid, .overpaid, [role=alert] { color: #a8231c; font-weight: 600; }

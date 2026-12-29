@@ -1,0 +1,18 @@
+spring:
+  application.name: paytrace
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/paytrace}
+    username: ${DB_USER:paytrace}
+    password: ${DB_PASSWORD:paytrace}
+  kafka:
+    bootstrap-servers: ${KAFKA_SERVERS:localhost:9092}
+    producer:
+      acks: all
+    consumer:
+      group-id: paytrace-ledger
+      auto-offset-reset: earliest
+paytrace:
+  topic: payment-events
+  model: ${CLAUDE_MODEL:claude-opus-5-6}
+management.endpoints.web.exposure.include: health,prometheus
+server.port: 8080

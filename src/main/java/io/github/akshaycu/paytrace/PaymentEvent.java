@@ -1,0 +1,30 @@
+package io.github.akshaycu.paytrace;
+
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import jakarta.validation.constraints.AssertTrue;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.PositiveOrZero;
+import java.time.LocalDate;
+import java.util.UUID;
+
+/** Money is held in whole cents, never as a floating-point number. */
+public record PaymentEvent(
+        @NotNull UUID eventId,
+        @NotBlank String merchantId,
+        @NotNull Type type,
+        @Positive long amountCents,
+        @PositiveOrZero long feeCents,
+        @NotNull @Pattern(regexp = "[A-Z]{3}") String currency,
+        @NotNull LocalDate businessDate) {
+
+    public enum Type { PAYMENT, REFUND, PAYOUT }
+
+    @JsonIgnore
+    @AssertTrue(message = "only payments carry a fee, and it cannot exceed the amount")
+    public boolean isFeeValid() {
+        return type == Type.PAYMENT ? feeCents <= amountCents : feeCents == 0;
+    }
+}
