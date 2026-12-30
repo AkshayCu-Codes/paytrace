@@ -1,48 +1,37 @@
 package io.github.akshaycu.paytrace;
 
-import com.anthropic.client.AnthropicClient;
-import com.anthropic.errors.AnthropicInvalidDataException;
-import com.anthropic.models.beta.AnthropicBeta;
-import com.anthropic.models.beta.messages.BetaCacheControlEphemeral;
-import com.anthropic.models.beta.messages.BetaContentBlockParam;
-import com.anthropic.models.beta.messages.BetaOutputConfig;
-import com.anthropic.models.beta.messages.BetaStopReason;
-import com.anthropic.models.beta.messages.BetaToolResultBlockParam;
 import com.anthropic.models.beta.messages.BetaToolUseBlock;
-import com.anthropic.models.beta.messages.MessageCreateParams;
 import com.fasterxml.jackson.annotation.JsonClassDescription;
 import com.fasterxml.jackson.annotation.JsonPropertyDescription;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.LocalDate;
-import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 /**
- * Finds out why a payout is wrong. Claude chooses what to look up and proposes a cause,
- * then {@link Finding#explains} checks that cause against the ledger.
+ * Finds out why a payout is wrong when the simple checks in {@link Diagnosis} cannot. Claude chooses what to look up
+ * and proposes a cause, then {@link Finding#explains} checks that cause against the ledger.
  */
 @Service
 public class PayoutInvestigator {
 
     private static final Logger log = LoggerFactory.getLogger(PayoutInvestigator.class);
-    private static final int MAX_REQUESTS = 6;
     private static final int WINDOW_DAYS = 30;
 
     private static final String INSTRUCTIONS = """
-            You investigate why a merchant's payout does not match the ledger for one day.
+            You investigate why a shop's payout does not match its sales. The payout may cover several days of sales, \
+            which are shown to you as one day.
             Payout due = payments - refunds - fees. Difference = paid out - payout due. Amounts are in cents.
+            Simple causes with one transaction were already ruled out, so look for combinations.
             Use the tools to look at the entries, then choose the cause that explains the exact difference:
-            - NO_PAYOUT_FOUND: nothing was paid out for the day, and no matching payout exists on another day.
+            - ENTRY_LEFT_OUT: the payout was calculated without one or more payments or refunds from the day. Leaving out \
+            a payment changes the payout by -(amount - fee), and leaving out a refund changes it by +amount. Cite all of them.
             - PAID_ON_ANOTHER_DAY: a payout for the missing amount is dated on a different day.
-            - DUPLICATE_PAYOUT: the same payout was made twice on the day.
-            - ENTRY_LEFT_OUT: the payout was calculated without one payment or refund from the day.
+            - DUPLICATE_PAYOUT: the same payout was made twice.
+            - NO_PAYOUT_FOUND: nothing was paid out, and no matching payout exists on another day.
             - UNKNOWN: none of these explains the exact difference.
             Cite only event IDs that a tool returned. Choose UNKNOWN rather than guess.
             """;
@@ -60,28 +49,38 @@ public class PayoutInvestigator {
         public long amountCents;
     }
 
-    private final ObjectProvider<AnthropicClient> claude;
-    private final LedgerRepository ledger;
-    private final ObjectMapper json;
-    private final MeterRegistry metrics;
-    private final String model;
-
-    public PayoutInvestigator(ObjectProvider<AnthropicClient> claude, LedgerRepository ledger, ObjectMapper json,
-                              MeterRegistry metrics, @Value("${paytrace.model}") String model) {
-        this.claude = claude;
-        this.ledger = ledger;
-        this.json = json;
-        this.metrics = metrics;
-        this.model = model;
+    /** What the model sees. References stay out, because a provider's file can put names in them. */
+    record Seen(String eventId, PaymentEvent.Type type, long amountCents, long feeCents, LocalDate date) {
+        static Seen of(LedgerEntry e) {
+            return new Seen(e.eventId().toString(), e.type(), e.amountCents(), e.feeCents(), e.businessDate());
+        }
     }
 
-    public Investigation investigate(String merchantId, DailyReport day) {
-        if (day.getStatus() == DailyReport.Status.BALANCED) return Investigation.balanced();
+    private final ClaudeAgent claude;
+    private final MeterRegistry metrics;
 
-        List<LedgerEntry> window = ledger.entries(merchantId, day.currency(),
-                day.businessDate().minusDays(WINDOW_DAYS), day.businessDate().plusDays(WINDOW_DAYS));
-        Finding finding = askClaude(day, window);
-        Investigation result = check(finding, day, window);
+    public PayoutInvestigator(ClaudeAgent claude, MeterRegistry metrics) {
+        this.claude = claude;
+        this.metrics = metrics;
+    }
+
+    Investigation investigate(Settlement settlement, Reconciler.Result all) {
+        Investigation simple = Diagnosis.diagnose(settlement, all.unexplainedDeposits());
+        if (simple.status() != Investigation.Status.NEEDS_REVIEW) return simple;
+
+        DailyReport day = settlement.total();
+        // Deposits that paid for other days are left out, so they cannot be used as an explanation here.
+        var others = Stream.concat(
+                all.settlements().stream().filter(s -> s != settlement).flatMap(s -> s.sales().stream()),
+                all.unexplainedDeposits().stream());
+        List<LedgerEntry> window = Stream.concat(settlement.asOneDay().stream(), others)
+                .filter(e -> !e.businessDate().isBefore(settlement.from().minusDays(WINDOW_DAYS))
+                        && !e.businessDate().isAfter(day.businessDate().plusDays(WINDOW_DAYS)))
+                .toList();
+
+        Finding finding = claude.run(Finding.class, INSTRUCTIONS, List.of(ListEntries.class, FindPayouts.class),
+                "Investigate this day:\n" + claude.write(day), call -> runTool(call, window));
+        Investigation result = check(finding, settlement, window);
 
         metrics.counter("paytrace.investigations", "status", result.status().name()).increment();
         log.info("Investigated {} {}: proposed {}, {}", day.businessDate(), day.currency(),
@@ -89,82 +88,29 @@ public class PayoutInvestigator {
         return result;
     }
 
-    private static Investigation check(Finding finding, DailyReport day, List<LedgerEntry> window) {
+    private static Investigation check(Finding finding, Settlement settlement, List<LedgerEntry> window) {
         if (finding == null) return Investigation.needsReview();
         var cited = window.stream().filter(e -> finding.evidence().contains(e.eventId().toString())).toList();
         boolean allReal = cited.size() == finding.evidence().stream().distinct().count();
-        if (!allReal || !finding.explains(day, cited, window)) return Investigation.needsReview();
-        return new Investigation(Investigation.Status.CONFIRMED, finding.cause(), finding.explanation(), cited);
+        if (!allReal || !finding.explains(settlement.total(), cited, window)) return Investigation.needsReview();
+        // Show the entries with their own dates again.
+        var originals = Stream.concat(settlement.sales().stream(), settlement.deposits().stream()).toList();
+        var evidence = cited.stream()
+                .map(e -> originals.stream().filter(o -> o.eventId().equals(e.eventId())).findFirst().orElse(e)).toList();
+        return Diagnosis.confirmed(finding.cause(), settlement, evidence);
     }
 
-    /** Returns null if Claude gives no usable answer. */
-    private Finding askClaude(DailyReport day, List<LedgerEntry> window) {
-        var conversation = MessageCreateParams.builder()
-                .model(model)
-                .maxTokens(16_000)
-                .system(INSTRUCTIONS)
-                .cacheControl(BetaCacheControlEphemeral.builder().build())
-                .addTool(ListEntries.class)
-                .addTool(FindPayouts.class)
-                .addBeta(AnthropicBeta.SERVER_SIDE_FALLBACK_2026_07_01)
-                .fallbacksDefault()
-                .outputConfig(Finding.class, BetaOutputConfig.Effort.MEDIUM)
-                .addUserMessage("Investigate this day:\n" + write(day));
-
-        for (int request = 0; request < MAX_REQUESTS; request++) {
-            var reply = claude.getObject().beta().messages().create(conversation.build());
-            BetaStopReason stop = reply.stopReason().orElse(null);
-
-            if (BetaStopReason.END_TURN.equals(stop)) {
-                try {
-                    return reply.content().stream().flatMap(block -> block.text().stream())
-                            .reduce((earlier, last) -> last).map(text -> text.text()).orElse(null);
-                } catch (AnthropicInvalidDataException e) {
-                    log.warn("Claude's answer did not match the expected format");
-                    return null;
-                }
+    private static List<Seen> runTool(BetaToolUseBlock call, List<LedgerEntry> window) {
+        return switch (call.name()) {
+            case "list_entries" -> {
+                LocalDate date = LocalDate.parse(call.input(ListEntries.class).date);
+                yield window.stream().filter(e -> e.businessDate().equals(date)).map(Seen::of).toList();
             }
-            if (!BetaStopReason.TOOL_USE.equals(stop)) {
-                log.warn("Claude stopped early: {}", stop);
-                return null;
+            case "find_payouts" -> {
+                long amount = call.input(FindPayouts.class).amountCents;
+                yield window.stream().filter(e -> e.type() == PaymentEvent.Type.PAYOUT && e.amountCents() == amount).map(Seen::of).toList();
             }
-
-            List<BetaContentBlockParam> results = new ArrayList<>();
-            for (var block : reply.rawMessage().content()) {
-                block.toolUse().ifPresent(call -> results.add(BetaContentBlockParam.ofToolResult(runTool(call, window))));
-            }
-            conversation.addMessage(reply.rawMessage()).addUserMessageOfContentBlockParams(results);
-        }
-        log.warn("Claude reached the limit of {} requests", MAX_REQUESTS);
-        return null;
-    }
-
-    private BetaToolResultBlockParam runTool(BetaToolUseBlock call, List<LedgerEntry> window) {
-        var result = BetaToolResultBlockParam.builder().toolUseId(call.id());
-        try {
-            List<LedgerEntry> found = switch (call.name()) {
-                case "list_entries" -> {
-                    LocalDate date = LocalDate.parse(call.input(ListEntries.class).date);
-                    yield window.stream().filter(e -> e.businessDate().equals(date)).toList();
-                }
-                case "find_payouts" -> {
-                    long amount = call.input(FindPayouts.class).amountCents;
-                    yield window.stream().filter(e -> e.type() == PaymentEvent.Type.PAYOUT && e.amountCents() == amount).toList();
-                }
-                default -> throw new IllegalArgumentException("Unknown tool");
-            };
-            return result.content(write(found)).build();
-        } catch (RuntimeException e) {
-            // Tell Claude what went wrong, so it can correct the call.
-            return result.content("Invalid call: " + e.getMessage()).isError(true).build();
-        }
-    }
-
-    private String write(Object value) {
-        try {
-            return json.writeValueAsString(value);
-        } catch (JsonProcessingException e) {
-            throw new IllegalStateException(e);
-        }
+            default -> throw new IllegalArgumentException("Unknown tool");
+        };
     }
 }

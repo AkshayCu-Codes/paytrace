@@ -1,7 +1,11 @@
 package io.github.akshaycu.paytrace;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -19,12 +23,12 @@ public class LedgerRepository {
     public boolean record(PaymentEvent e) {
         return jdbc.sql("""
                 INSERT INTO ledger_entry
-                    (event_id, merchant_id, type, amount_cents, fee_cents, currency, business_date)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                    (event_id, merchant_id, type, amount_cents, fee_cents, currency, business_date, reference)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (event_id) DO NOTHING
                 """)
                 .params(e.eventId(), e.merchantId(), e.type().name(), e.amountCents(),
-                        e.feeCents(), e.currency(), e.businessDate())
+                        e.feeCents(), e.currency(), e.businessDate(), e.reference())
                 .update() == 1;
     }
 
@@ -51,20 +55,37 @@ public class LedgerRepository {
                 .list();
     }
 
-    public List<LedgerEntry> entries(String merchantId, String currency, LocalDate from, LocalDate to) {
-        return jdbc.sql("""
-                SELECT event_id, type, amount_cents, fee_cents, business_date
+    /** Matches every deposit to its sales, separately for each currency. */
+    Map<String, Reconciler.Result> reconcile(String merchantId) {
+        Map<String, List<LedgerEntry>> byCurrency = new TreeMap<>();
+        jdbc.sql("""
+                SELECT event_id, type, amount_cents, fee_cents, business_date, reference, currency
                 FROM ledger_entry
-                WHERE merchant_id = :merchant AND currency = :currency AND business_date BETWEEN :from AND :to
+                WHERE merchant_id = :merchant
                 ORDER BY business_date, recorded_at, event_id
                 """)
-                .param("merchant", merchantId).param("currency", currency).param("from", from).param("to", to)
-                .query((rs, row) -> new LedgerEntry(
-                        rs.getObject("event_id", UUID.class),
-                        PaymentEvent.Type.valueOf(rs.getString("type")),
-                        rs.getLong("amount_cents"),
-                        rs.getLong("fee_cents"),
-                        rs.getObject("business_date", LocalDate.class)))
-                .list();
+                .param("merchant", merchantId)
+                .query(rs -> {
+                    byCurrency.computeIfAbsent(rs.getString("currency"), c -> new ArrayList<>()).add(new LedgerEntry(
+                            rs.getObject("event_id", UUID.class),
+                            PaymentEvent.Type.valueOf(rs.getString("type")),
+                            rs.getLong("amount_cents"),
+                            rs.getLong("fee_cents"),
+                            rs.getObject("business_date", LocalDate.class),
+                            rs.getString("reference")));
+                });
+        Map<String, Reconciler.Result> results = new TreeMap<>();
+        byCurrency.forEach((currency, entries) -> results.put(currency, Reconciler.reconcile(currency, entries)));
+        return results;
+    }
+
+    int deleteAll(String merchantId) {
+        return jdbc.sql("DELETE FROM ledger_entry WHERE merchant_id = ?").param(merchantId).update();
+    }
+
+    /** Which of these events are already recorded. */
+    Set<UUID> recorded(List<UUID> ids) {
+        return Set.copyOf(jdbc.sql("SELECT event_id FROM ledger_entry WHERE event_id = ANY(?)")
+                .param(ids.toArray(UUID[]::new)).query(UUID.class).list());
     }
 }

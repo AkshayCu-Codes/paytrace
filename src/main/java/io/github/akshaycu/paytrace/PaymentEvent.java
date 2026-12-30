@@ -7,6 +7,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.PositiveOrZero;
+import jakarta.validation.constraints.Size;
 import java.time.LocalDate;
 import java.util.UUID;
 
@@ -18,7 +19,8 @@ public record PaymentEvent(
         @Positive long amountCents,
         @PositiveOrZero long feeCents,
         @NotNull @Pattern(regexp = "[A-Z]{3}") String currency,
-        @NotNull LocalDate businessDate) {
+        @NotNull LocalDate businessDate,
+        @Size(max = 100) String reference) {
 
     public enum Type { PAYMENT, REFUND, PAYOUT }
 

@@ -9,20 +9,16 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
-import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.test.web.client.TestRestTemplate
 import org.springframework.http.HttpStatus
 import org.springframework.kafka.core.KafkaTemplate
-import org.springframework.test.context.DynamicPropertyRegistry
-import org.springframework.test.context.DynamicPropertySource
 import java.time.Duration
 import java.util.UUID
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class PaymentFlowTest @Autowired constructor(
     private val http: TestRestTemplate,
     private val kafka: KafkaTemplate<String, String>,
-) {
+) : AppTest() {
     private val merchant = "m-${UUID.randomUUID()}"
 
     private fun event(type: String, amount: Long, fee: Long = 0, id: UUID = UUID.randomUUID(), currency: String = "EUR") = mapOf(
@@ -103,12 +99,5 @@ class PaymentFlowTest @Autowired constructor(
         assertEquals(HttpStatus.BAD_REQUEST, post(event("REFUND", 100, fee = 1)))
         assertEquals(HttpStatus.BAD_REQUEST, post(event("PAYMENT", 100, currency = "euro")))
         assertEquals(HttpStatus.BAD_REQUEST, report(from = "2026-12-31", to = "2026-12-01").statusCode)
-    }
-
-    companion object {
-        @JvmStatic
-        @DynamicPropertySource
-        fun services(registry: DynamicPropertyRegistry) =
-            LocalServices.properties.forEach { (name, value) -> registry.add(name) { value } }
     }
 }

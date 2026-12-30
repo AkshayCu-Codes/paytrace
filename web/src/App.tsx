@@ -1,103 +1,141 @@
-import { type FormEvent, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import { deleteEverything, importFile, loadOverview, previewFile, type Overview, type Source } from './api'
+import Dashboard from './Dashboard'
+import Import from './Import'
+import { Receipt, sampleReceipt } from './Receipt'
 
-type DailyReport = {
-  businessDate: string
-  currency: string
-  paymentsCents: number
-  refundsCents: number
-  feesCents: number
-  expectedPayoutCents: number
-  paidOutCents: number
-  differenceCents: number
-  status: 'BALANCED' | 'UNDERPAID' | 'OVERPAID'
+type Shop = { id: string; sample: boolean }
+
+const KEY = 'paytrace-shop'
+
+function savedShop(): Shop | null {
+  try {
+    return JSON.parse(localStorage.getItem(KEY) ?? 'null')
+  } catch {
+    return null
+  }
 }
 
-type Investigation = { status: 'BALANCED' | 'CONFIRMED' | 'NEEDS_REVIEW'; explanation: string; evidence: { eventId: string }[] }
+function newShop(sample: boolean): Shop {
+  const shop = { id: `${sample ? 'sample' : 'shop'}-${crypto.randomUUID()}`, sample }
+  localStorage.setItem(KEY, JSON.stringify(shop))
+  return shop
+}
 
-const money = (cents: number, currency: string) =>
-  new Intl.NumberFormat('en-IE', { style: 'currency', currency }).format(cents / 100)
+/** The sample goes through the same import as a real shop's files. */
+async function addSample(shop: string) {
+  const files: [string, Source, string][] = [['cafe-sales.csv', 'SALES', ''], ['cafe-bank.csv', 'BANK', 'Harbour Pay']]
+  for (const [name, source, provider] of files) {
+    const response = await fetch(`/samples/${name}`)
+    const file = new File([await response.blob()], name)
+    const { mapping } = await previewFile(shop, file, source, provider)
+    await importFile(shop, file, source, provider, mapping)
+  }
+}
 
 export default function App() {
-  const [merchant, setMerchant] = useState('cafe-1')
-  const [from, setFrom] = useState('2026-12-01')
-  const [to, setTo] = useState('2026-12-31')
-  const [days, setDays] = useState<DailyReport[]>()
+  const [shop, setShop] = useState(savedShop)
+  const [overview, setOverview] = useState<Overview>()
+  const [adding, setAdding] = useState(false)
+  const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [loading, setLoading] = useState(false)
-  const [found, setFound] = useState<{ day: DailyReport; result?: Investigation }>()
 
-  async function load(e: FormEvent) {
-    e.preventDefault()
-    setLoading(true)
+  const refresh = useCallback(async (id: string) => {
     setError('')
-    setDays(undefined)
-    setFound(undefined)
     try {
-      const query = new URLSearchParams({ from, to })
-      const response = await fetch(`/api/merchants/${encodeURIComponent(merchant)}/report?${query}`)
-      if (!response.ok) throw new Error()
-      setDays(await response.json())
-    } catch {
-      setError('Could not load the report. Check the dates and that the server is running.')
+      setOverview(await loadOverview(id))
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (shop && !busy) refresh(shop.id)
+  }, [shop, busy, refresh])
+
+  async function openSample() {
+    setBusy(true)
+    setError('')
+    const sample = newShop(true)
+    try {
+      await addSample(sample.id)
+      setShop(sample)
+    } catch (e) {
+      localStorage.removeItem(KEY)
+      setError((e as Error).message)
     } finally {
-      setLoading(false)
+      setBusy(false)
     }
   }
 
-  async function investigate(day: DailyReport) {
-    setError('')
-    setFound({ day })
+  async function leave() {
+    if (!shop) return
+    if (!shop.sample && !confirm('Delete everything you uploaded? This cannot be undone.')) return
     try {
-      const query = new URLSearchParams({ date: day.businessDate, currency: day.currency })
-      const response = await fetch(`/api/merchants/${encodeURIComponent(merchant)}/investigations?${query}`, { method: 'POST' })
-      if (!response.ok) throw new Error()
-      const result = await response.json()
-      setFound({ day, result })
-    } catch {
-      setFound(undefined)
-      setError('The investigator is not available. Check that the server has Claude credentials.')
+      await deleteEverything(shop.id)
+      localStorage.removeItem(KEY)
+      setShop(null)
+      setOverview(undefined)
+      setAdding(false)
+    } catch (e) {
+      setError((e as Error).message)
     }
   }
 
-  const investigating = !!found && !found.result
+  const empty = overview && !overview.settlements.length && !overview.unexplainedDeposits.length
 
   return (
-    <main>
-      <h1>PayTrace</h1>
-      <p>Daily payments, fees and payouts, with any payout that does not add up.</p>
-      <form onSubmit={load} onChange={() => setFound(undefined)}>
-        <label>Merchant <input required value={merchant} onChange={e => setMerchant(e.target.value)} /></label>
-        <label>From <input required type="date" value={from} max={to} onChange={e => setFrom(e.target.value)} /></label>
-        <label>To <input required type="date" value={to} min={from} onChange={e => setTo(e.target.value)} /></label>
-        <button disabled={loading}>{loading ? 'Loading…' : 'Show report'}</button>
-      </form>
-      {error && <p role="alert">{error}</p>}
-      {days?.length === 0 && <p>No activity for this merchant in these dates.</p>}
-      {!!days?.length && (
-        <table>
-          <thead>
-            <tr><th>Date</th><th>Payments</th><th>Refunds</th><th>Fees</th><th>Due</th><th>Paid out</th><th>Difference</th><th>Status</th><th></th></tr>
-          </thead>
-          <tbody>
-            {days.map(d => (
-              <tr key={d.businessDate + d.currency}>
-                <td>{d.businessDate}</td>
-                {[d.paymentsCents, d.refundsCents, d.feesCents, d.expectedPayoutCents, d.paidOutCents, d.differenceCents]
-                  .map((cents, i) => <td key={i}>{money(cents, d.currency)}</td>)}
-                <td className={d.status.toLowerCase()}>{d.status.toLowerCase()}</td>
-                <td>{d.status !== 'BALANCED' && <button disabled={investigating} onClick={() => investigate(d)}>Investigate</button>}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-      {found && (
-        <section aria-live="polite">
-          <h2>{found.day.businessDate}: {found.result ? (found.result.status === 'CONFIRMED' ? 'cause confirmed' : 'needs a person to check') : 'investigating…'}</h2>
-          {found.result && <p>{found.result.explanation}</p>}
-          {!!found.result?.evidence.length && <p>Evidence: {found.result.evidence.map(e => e.eventId).join(', ')}</p>}
-        </section>
-      )}
+    <>
+      <header className="bar">
+        <span className="logo">PayTrace</span>
+        {shop && (
+          <nav>
+            {shop.sample && <span className="tag">Sample café, made-up data</span>}
+            {!shop.sample && !adding && !empty && <button className="quiet" onClick={() => setAdding(true)}>Add files</button>}
+            <button className="quiet" onClick={leave}>{shop.sample ? 'Close sample' : 'Delete my data'}</button>
+          </nav>
+        )}
+      </header>
+      {error && <p className="alert" role="alert">{error} {shop && <button className="link" onClick={() => refresh(shop.id)}>Try again</button>}</p>}
+      {!shop && <Landing busy={busy} onSample={openSample} onOwn={() => setShop(newShop(false))} />}
+      {shop && !overview && !error && <main><p>Loading…</p></main>}
+      {shop && overview && (empty || adding
+        ? <Import shop={shop.id} onDone={() => { setAdding(false); refresh(shop.id) }} />
+        : <Dashboard shop={shop.id} overview={overview} />)}
+    </>
+  )
+}
+
+function Landing({ busy, onSample, onOwn }: { busy: boolean; onSample: () => void; onOwn: () => void }) {
+  return (
+    <main className="landing">
+      <section>
+        <h1>Did your card provider pay you everything?</h1>
+        <p className="lead">
+          PayTrace compares your card sales with your bank statement. It shows every payout that is short, late or missing,
+          and writes the message to send your provider.
+        </p>
+        <div className="actions">
+          <button className="main" disabled={busy} onClick={onSample}>{busy ? 'Opening…' : 'Try it with a sample café'}</button>
+          <button disabled={busy} onClick={onOwn}>Check my own files</button>
+        </div>
+        <p className="note">You need two CSV files: a sales report from your card provider and a statement from your bank.</p>
+      </section>
+      <Receipt payout={sampleReceipt} />
+      <section className="points">
+        <div>
+          <h2>Reads any provider’s file</h2>
+          <p>Familiar columns are matched straight away. AI reads the rest from the column names, and never sees your customers’ details.</p>
+        </div>
+        <div>
+          <h2>Finds the reason</h2>
+          <p>A missed sale, a refund taken twice, a payout that never came. When several sales are mixed up, AI searches for the combination.</p>
+        </div>
+        <div>
+          <h2>Checks its own work</h2>
+          <p>AI can be wrong about money. PayTrace only shows a cause if the figures add up to the cent.</p>
+        </div>
+      </section>
     </main>
   )
 }

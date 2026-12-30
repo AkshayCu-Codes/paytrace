@@ -1,0 +1,116 @@
+package io.github.akshaycu.paytrace
+
+import com.fasterxml.jackson.databind.JsonNode
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.web.client.TestRestTemplate
+import org.springframework.core.io.ByteArrayResource
+import org.springframework.http.HttpEntity
+import org.springframework.http.HttpHeaders
+import org.springframework.http.HttpStatus
+import org.springframework.http.MediaType
+import org.springframework.util.LinkedMultiValueMap
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.UUID
+
+/** Follows a shop owner from two files to a list of wrong payouts. */
+class ImportFlowTest @Autowired constructor(private val http: TestRestTemplate) : AppTest() {
+    private val shop = "/api/merchants/shop-${UUID.randomUUID()}"
+
+    private fun sample(name: String) = Files.readString(Path.of("web/public/samples/$name"))
+
+    private fun send(path: String, text: String, source: String, mapping: JsonNode? = null, provider: String = "") = run {
+        val form = LinkedMultiValueMap<String, Any>()
+        form.add("file", object : ByteArrayResource(text.toByteArray()) {
+            override fun getFilename() = "file.csv"
+        })
+        form.add("source", source)
+        form.add("provider", provider)
+        if (mapping != null) form.add("mapping", HttpEntity(mapping, HttpHeaders().apply { contentType = MediaType.APPLICATION_JSON }))
+        http.postForEntity("$shop$path", form, JsonNode::class.java)
+    }
+
+    /** Accepts the columns the preview suggests, as the page does. */
+    private fun upload(name: String, source: String, provider: String = ""): JsonNode {
+        val preview = send("/imports/preview", sample(name), source, provider = provider).body!!
+        assertEquals("RULES", preview["foundBy"].asText())
+        assertEquals(0, preview["problemCount"].asInt())
+        return send("/imports", sample(name), source, preview["mapping"], provider).body!!
+    }
+
+    private fun overview() = http.getForEntity("$shop/overview", JsonNode::class.java).body!!
+
+    @Test
+    fun `finds every mistake in the sample files`() {
+        assertTrue(upload("cafe-sales.csv", "SALES")["finished"].asBoolean())
+        upload("cafe-bank.csv", "BANK", "Harbour Pay")
+
+        val problems = overview()["settlements"].filter { !it["message"].isNull }
+            .map { "${it["to"].asText()} ${it["status"].asText()} ${it["result"]["cause"].asText()}" }
+
+        assertEquals(
+            listOf(
+                "2026-12-02 SHORT ENTRY_LEFT_OUT",
+                "2026-12-08 SHORT REFUND_TAKEN_TWICE",
+                "2026-12-10 MISSING NO_PAYOUT_FOUND",
+                "2026-12-14 OVER DUPLICATE_PAYOUT",
+                "2026-12-16 SHORT null", // two sales left out, which is a case for the AI
+            ),
+            problems,
+        )
+        assertEquals("PENDING", overview()["settlements"].last()["status"].asText())
+        assertTrue(overview()["unexplainedDeposits"].isEmpty)
+        assertTrue(FakeClaude.requests.isEmpty())
+    }
+
+    @Test
+    fun `uploading a file twice adds nothing, and deleting removes everything`() {
+        val first = upload("cafe-sales.csv", "SALES")
+        val second = upload("cafe-sales.csv", "SALES")
+
+        assertTrue(first["added"].asInt() > 200)
+        assertEquals(0, second["added"].asInt())
+        assertEquals(first["added"].asInt(), second["alreadyThere"].asInt())
+
+        http.delete(shop)
+        assertTrue(overview()["settlements"].isEmpty)
+    }
+
+    private val german = "Buchungstag;Umsatz;Gebühr;Kunde\n01.12.2026;1.250,00;21,13;Erika Muster\n"
+    private fun guess(date: String) = mapOf(
+        "date" to date, "amount" to "Umsatz", "fee" to "Gebühr", "type" to "", "status" to "", "reference" to "", "currency" to "", "description" to "",
+    )
+
+    @Test
+    fun `asks Claude about unfamiliar columns without sending what is in them`() {
+        FakeClaude.answers(guess("Buchungstag"))
+
+        val preview = send("/imports/preview", german, "SALES").body!!
+
+        assertEquals("AI", preview["foundBy"].asText())
+        assertEquals(125_000, preview["examples"].single()["amountCents"].asLong())
+        assertEquals(2_113, preview["examples"].single()["feeCents"].asLong())
+        val sent = FakeClaude.requests.toString()
+        assertTrue(sent.contains("Buchungstag"))
+        listOf("Erika", "Muster", "1.250").forEach { assertFalse(sent.contains(it), it) }
+        assertTrue(overview()["settlements"].isEmpty, "a preview must not save anything")
+    }
+
+    @Test
+    fun `leaves the columns to the owner when Claude is wrong or away`() {
+        FakeClaude.answers(guess("Invented column"))
+        assertEquals("NOBODY", send("/imports/preview", german, "SALES").body!!["foundBy"].asText())
+        assertEquals("NOBODY", send("/imports/preview", german, "SALES").body!!["foundBy"].asText())
+    }
+
+    @Test
+    fun `explains why a file cannot be used`() {
+        val response = send("/imports/preview", "hello", "SALES")
+        assertEquals(HttpStatus.BAD_REQUEST, response.statusCode)
+        assertEquals("No table was found in this file.", response.body!!["detail"].asText())
+    }
+}

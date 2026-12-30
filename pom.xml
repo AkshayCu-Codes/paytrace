@@ -11,7 +11,7 @@
   <groupId>io.github.akshaycu</groupId>
   <artifactId>paytrace</artifactId>
   <version>0.1.0</version>
-  <description>Event-driven payment, fee and payout reporting</description>
+  <description>Checks that card providers paid shops the right amount</description>
   <properties>
     <java.version>21</java.version>
     <kotlin.version>2.5.0</kotlin.version>
@@ -23,6 +23,7 @@
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-actuator</artifactId></dependency>
     <dependency><groupId>org.springframework.kafka</groupId><artifactId>spring-kafka</artifactId></dependency>
     <dependency><groupId>com.anthropic</groupId><artifactId>anthropic-java</artifactId><version>3.27.0</version></dependency>
+    <dependency><groupId>org.apache.commons</groupId><artifactId>commons-csv</artifactId><version>1.14.1</version></dependency>
     <dependency><groupId>org.flywaydb</groupId><artifactId>flyway-database-postgresql</artifactId></dependency>
     <dependency><groupId>org.postgresql</groupId><artifactId>postgresql</artifactId><scope>runtime</scope></dependency>
     <dependency><groupId>io.micrometer</groupId><artifactId>micrometer-registry-prometheus</artifactId><scope>runtime</scope></dependency>

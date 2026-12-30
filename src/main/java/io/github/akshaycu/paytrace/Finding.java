@@ -3,20 +3,25 @@ package io.github.akshaycu.paytrace;
 import com.fasterxml.jackson.annotation.JsonPropertyDescription;
 import java.time.LocalDate;
 import java.util.List;
-import java.util.Objects;
 
 /** What the model proposes. It is not trusted until {@link #explains} agrees. */
 public record Finding(
         Cause cause,
-        @JsonPropertyDescription("Two or three plain sentences for the merchant's support team") String explanation,
         @JsonPropertyDescription("eventId of every ledger entry that supports the cause") List<String> evidence) {
 
-    public enum Cause { NO_PAYOUT_FOUND, PAID_ON_ANOTHER_DAY, DUPLICATE_PAYOUT, ENTRY_LEFT_OUT, UNKNOWN }
+    public enum Cause {
+        NO_PAYOUT_FOUND, PAID_ON_ANOTHER_DAY, DUPLICATE_PAYOUT, ENTRY_LEFT_OUT, REFUND_TAKEN_TWICE, FEES_TAKEN_TWICE, UNKNOWN
+    }
+
+    boolean explains(DailyReport day, List<LedgerEntry> cited, List<LedgerEntry> window) {
+        return explains(cause, day, cited, window);
+    }
 
     /**
-     * Checks the proposed cause against the ledger. {@code cited} holds the entries named as evidence and
-     * {@code window} every entry near that day. */
-    boolean explains(DailyReport day, List<LedgerEntry> cited, List<LedgerEntry> window) {
+     * Checks a cause against the ledger. {@code cited} holds the entries named as evidence and
+     * {@code window} every entry near that day.
+     */
+    static boolean explains(Cause cause, DailyReport day, List<LedgerEntry> cited, List<LedgerEntry> window) {
         long difference = day.getDifferenceCents();
         LocalDate date = day.businessDate();
         return switch (cause) {
@@ -26,18 +31,14 @@ public record Finding(
                     e.type() == PaymentEvent.Type.PAYOUT && !e.businessDate().equals(date) && e.amountCents() == -difference);
             case DUPLICATE_PAYOUT -> cited.stream().filter(e ->
                     e.type() == PaymentEvent.Type.PAYOUT && e.businessDate().equals(date) && e.amountCents() == difference).count() >= 2;
-            case ENTRY_LEFT_OUT -> cited.stream().filter(e -> e.businessDate().equals(date))
-                    .map(Finding::differenceIfLeftOut).filter(Objects::nonNull).anyMatch(d -> d == difference);
+            // Leaving an entry out changes the payout by the opposite of what the entry adds.
+            case ENTRY_LEFT_OUT -> !cited.isEmpty()
+                    && cited.stream().allMatch(e -> e.type() != PaymentEvent.Type.PAYOUT && e.businessDate().equals(date))
+                    && cited.stream().mapToLong(LedgerEntry::netCents).sum() == -difference;
+            case REFUND_TAKEN_TWICE -> cited.size() == 1 && cited.getFirst().type() == PaymentEvent.Type.REFUND
+                    && cited.getFirst().businessDate().equals(date) && cited.getFirst().amountCents() == -difference;
+            case FEES_TAKEN_TWICE -> day.feesCents() > 0 && day.feesCents() == -difference;
             case UNKNOWN -> false;
-        };
-    }
-
-    /** The difference we would see if the payout had been calculated without this entry. */
-    private static Long differenceIfLeftOut(LedgerEntry e) {
-        return switch (e.type()) {
-            case PAYMENT -> e.feeCents() - e.amountCents();
-            case REFUND -> e.amountCents();
-            case PAYOUT -> null;
         };
     }
 }
