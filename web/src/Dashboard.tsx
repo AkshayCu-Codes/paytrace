@@ -4,7 +4,7 @@ import { labels, Receipt } from './Receipt'
 
 const idOf = (p: Payout) => `${p.to} ${p.currency}`
 
-export default function Dashboard({ shop, overview }: { shop: string; overview: Overview }) {
+export default function Dashboard({ ai, overview }: { ai: boolean; overview: Overview }) {
   const problems = overview.settlements.filter(p => p.message)
   const [onlyProblems, setOnlyProblems] = useState(problems.length > 0)
   const [selected, setSelected] = useState(problems[0] ? idOf(problems[0]) : '')
@@ -19,7 +19,7 @@ export default function Dashboard({ shop, overview }: { shop: string; overview: 
     <main>
       {overview.totals.map(t => <Verdict key={t.currency} totals={t} noBank={noBank} />)}
 
-      <div className="work">
+      <div className={ai ? 'work' : 'work alone'}>
         <section>
           <div className="tabs" role="group" aria-label="Payouts to show">
             <button aria-pressed={onlyProblems} onClick={() => setOnlyProblems(true)}>Problems ({problems.length})</button>
@@ -34,7 +34,7 @@ export default function Dashboard({ shop, overview }: { shop: string; overview: 
                   <span className="mark">{labels[p.status]}</span>
                   <span className="amount">{p.message ? signed(p) : money(p.dueCents, p.currency)}</span>
                 </button>
-                {p === open && <div className="inline"><Detail key={idOf(p)} shop={shop} payout={p} onSolved={r => setSolved(s => ({ ...s, [idOf(r)]: r }))} /></div>}
+                {p === open && <div className="inline"><Detail key={idOf(p)} ai={ai} payout={p} onSolved={r => setSolved(s => ({ ...s, [idOf(r)]: r }))} /></div>}
               </li>
             ))}
           </ul>
@@ -48,7 +48,7 @@ export default function Dashboard({ shop, overview }: { shop: string; overview: 
             </details>
           )}
         </section>
-        <Ask shop={shop} />
+        {ai && <Ask />}
       </div>
     </main>
   )
@@ -76,7 +76,7 @@ function Verdict({ totals: t, noBank }: { totals: Totals; noBank: boolean }) {
   )
 }
 
-function Detail({ shop, payout: p, onSolved }: { shop: string; payout: Payout; onSolved: (p: Payout) => void }) {
+function Detail({ ai, payout: p, onSolved }: { ai: boolean; payout: Payout; onSolved: (p: Payout) => void }) {
   const [message, setMessage] = useState(p.message ?? '')
   const [state, setState] = useState<'idle' | 'searching' | 'unsolved'>('idle')
   const [error, setError] = useState('')
@@ -86,7 +86,7 @@ function Detail({ shop, payout: p, onSolved }: { shop: string; payout: Payout; o
     setState('searching')
     setError('')
     try {
-      const result = await investigate(shop, p)
+      const result = await investigate(p)
       setMessage(result.message ?? '')
       setState(result.result.status === 'NEEDS_REVIEW' ? 'unsolved' : 'idle')
       onSolved(result)
@@ -107,7 +107,7 @@ function Detail({ shop, payout: p, onSolved }: { shop: string; payout: Payout; o
 
   return (
     <Receipt payout={p}>
-      {p.result.status === 'NEEDS_REVIEW' && (
+      {ai && p.result.status === 'NEEDS_REVIEW' && (
         state === 'unsolved'
           ? <p>AI looked too, and found nothing that fits the figures.</p>
           : <button className="main" disabled={state === 'searching'} onClick={search}>{state === 'searching' ? 'Searching…' : 'Ask AI to find the cause'}</button>
@@ -126,7 +126,7 @@ function Detail({ shop, payout: p, onSolved }: { shop: string; payout: Payout; o
 
 const ideas = ['How much did I pay in fees?', 'Which payouts were wrong?', 'What did I sell in the first week?']
 
-function Ask({ shop }: { shop: string }) {
+function Ask() {
   const [question, setQuestion] = useState('')
   const [reply, setReply] = useState<{ question: string; checked?: boolean; text?: string }>()
   const waiting = !!reply && reply.text === undefined
@@ -134,7 +134,7 @@ function Ask({ shop }: { shop: string }) {
   async function send(text: string) {
     setReply({ question: text })
     try {
-      setReply({ question: text, ...(await ask(shop, text)) })
+      setReply({ question: text, ...(await ask(text)) })
     } catch (e) {
       setReply({ question: text, checked: false, text: (e as Error).message })
     }

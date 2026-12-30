@@ -1,112 +1,134 @@
 import { useCallback, useEffect, useState } from 'react'
-import { deleteEverything, importFile, loadOverview, previewFile, type Overview, type Source } from './api'
+import { AccountPage, LogIn, Privacy } from './Account'
+import { deleteAccount, importFile, loadOverview, loadSession, previewFile, signedOut, startDemo, type Overview, type Session, type Source } from './api'
 import Dashboard from './Dashboard'
 import Import from './Import'
 import { Receipt, sampleReceipt } from './Receipt'
 
-type Shop = { id: string; sample: boolean }
-
-const KEY = 'paytrace-shop'
-
-function savedShop(): Shop | null {
-  try {
-    return JSON.parse(localStorage.getItem(KEY) ?? 'null')
-  } catch {
-    return null
-  }
+/** The part of the address after "#", so the back button works. */
+function usePage() {
+  const read = () => location.hash.slice(1)
+  const [page, setPage] = useState(read)
+  useEffect(() => {
+    const change = () => { setPage(read()); scrollTo(0, 0) }
+    addEventListener('hashchange', change)
+    return () => removeEventListener('hashchange', change)
+  }, [])
+  return page
 }
 
-function newShop(sample: boolean): Shop {
-  const shop = { id: `${sample ? 'sample' : 'shop'}-${crypto.randomUUID()}`, sample }
-  localStorage.setItem(KEY, JSON.stringify(shop))
-  return shop
-}
+const go = (page: string) => { location.hash = page }
 
 /** The sample goes through the same import as a real shop's files. */
-async function addSample(shop: string) {
+async function addSample() {
   const files: [string, Source, string][] = [['cafe-sales.csv', 'SALES', ''], ['cafe-bank.csv', 'BANK', 'Harbour Pay']]
   for (const [name, source, provider] of files) {
     const response = await fetch(`/samples/${name}`)
     const file = new File([await response.blob()], name)
-    const { mapping } = await previewFile(shop, file, source, provider)
-    await importFile(shop, file, source, provider, mapping)
+    const { mapping } = await previewFile(file, source, provider)
+    await importFile(file, source, provider, mapping)
   }
 }
 
 export default function App() {
-  const [shop, setShop] = useState(savedShop)
+  const page = usePage()
+  const [session, setSession] = useState<Session>()
   const [overview, setOverview] = useState<Overview>()
-  const [adding, setAdding] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
-  const refresh = useCallback(async (id: string) => {
+  /** Finds out who is signed in, then loads their results. */
+  const refresh = useCallback(async () => {
     setError('')
     try {
-      setOverview(await loadOverview(id))
+      const now = await loadSession()
+      setOverview(now.signedIn ? await loadOverview() : undefined)
+      setSession(now)
     } catch (e) {
       setError((e as Error).message)
     }
   }, [])
 
   useEffect(() => {
-    if (shop && !busy) refresh(shop.id)
-  }, [shop, busy, refresh])
+    refresh()
+    const ended = () => { setSession(s => s && { ...s, signedIn: false, email: null, demo: false }); go('log-in') }
+    signedOut.addEventListener('signedOut', ended)
+    return () => signedOut.removeEventListener('signedOut', ended)
+  }, [refresh])
 
   async function openSample() {
     setBusy(true)
     setError('')
-    const sample = newShop(true)
     try {
-      await addSample(sample.id)
-      setShop(sample)
+      await startDemo()
+      await addSample()
+      await refresh()
+      go('')
     } catch (e) {
-      localStorage.removeItem(KEY)
       setError((e as Error).message)
     } finally {
       setBusy(false)
     }
   }
 
-  async function leave() {
-    if (!shop) return
-    if (!shop.sample && !confirm('Delete everything you uploaded? This cannot be undone.')) return
+  async function closeSample(next: string) {
     try {
-      await deleteEverything(shop.id)
-      localStorage.removeItem(KEY)
-      setShop(null)
-      setOverview(undefined)
-      setAdding(false)
+      await deleteAccount()
     } catch (e) {
-      setError((e as Error).message)
+      return setError((e as Error).message)
     }
+    await refresh()
+    go(next)
   }
 
+  const enter = async () => { await refresh(); go('') }
+  const user = session?.signedIn && !session.demo
   const empty = overview && !overview.settlements.length && !overview.unexplainedDeposits.length
+
+  function content() {
+    if (page === 'privacy') return <Privacy />
+    if (!session) return error ? null : <main><p>Loading…</p></main>
+    if (!user && (page === 'log-in' || page === 'sign-up')) return <LogIn key={page} isNew={page === 'sign-up'} onDone={enter} />
+    if (!session.signedIn) return <Landing busy={busy} ai={session.ai} onSample={openSample} />
+    if (user && page === 'account') return <AccountPage email={session.email!} onChange={enter} />
+    if (!overview) return null
+    if (empty || page === 'add') return <Import onDone={enter} />
+    return <Dashboard ai={session.ai} overview={overview} />
+  }
 
   return (
     <>
       <header className="bar">
-        <span className="logo">PayTrace</span>
-        {shop && (
+        <a className="logo" href="#">PayTrace</a>
+        {session && (
           <nav>
-            {shop.sample && <span className="tag">Sample café, made-up data</span>}
-            {!shop.sample && !adding && !empty && <button className="quiet" onClick={() => setAdding(true)}>Add files</button>}
-            <button className="quiet" onClick={leave}>{shop.sample ? 'Close sample' : 'Delete my data'}</button>
+            {session.demo && <>
+              <span className="tag">Sample café, made-up data</span>
+              <button className="quiet" onClick={() => closeSample('')}>Close sample</button>
+              <button className="main" onClick={() => closeSample('sign-up')}>Check my own files</button>
+            </>}
+            {!session.signedIn && <>
+              <a className="button quiet" href="#log-in">Log in</a>
+              <a className="button" href="#sign-up">Create account</a>
+            </>}
+            {user && <>
+              {!empty && <a className="button quiet" href="#add">Add files</a>}
+              <a className="button quiet" href="#account">Account</a>
+            </>}
           </nav>
         )}
       </header>
-      {error && <p className="alert" role="alert">{error} {shop && <button className="link" onClick={() => refresh(shop.id)}>Try again</button>}</p>}
-      {!shop && <Landing busy={busy} onSample={openSample} onOwn={() => setShop(newShop(false))} />}
-      {shop && !overview && !error && <main><p>Loading…</p></main>}
-      {shop && overview && (empty || adding
-        ? <Import shop={shop.id} onDone={() => { setAdding(false); refresh(shop.id) }} />
-        : <Dashboard shop={shop.id} overview={overview} />)}
+      {error && <p className="alert" role="alert">{error} <button className="link" onClick={refresh}>Try again</button></p>}
+      {content()}
+      <footer className="bar">
+        <span>A personal project by Akshay Channapla Udaya Kumar</span>
+        <nav><a href="#privacy">Privacy</a><a href="https://github.com/AkshayCu-Codes/paytrace">Source code</a></nav>
+      </footer>
     </>
   )
 }
 
-function Landing({ busy, onSample, onOwn }: { busy: boolean; onSample: () => void; onOwn: () => void }) {
+function Landing({ busy, ai, onSample }: { busy: boolean; ai: boolean; onSample: () => void }) {
   return (
     <main className="landing">
       <section>
@@ -117,23 +139,23 @@ function Landing({ busy, onSample, onOwn }: { busy: boolean; onSample: () => voi
         </p>
         <div className="actions">
           <button className="main" disabled={busy} onClick={onSample}>{busy ? 'Opening…' : 'Try it with a sample café'}</button>
-          <button disabled={busy} onClick={onOwn}>Check my own files</button>
+          <a className="button" href="#sign-up">Check my own files</a>
         </div>
-        <p className="note">You need two CSV files: a sales report from your card provider and a statement from your bank.</p>
+        <p className="note">The sample needs no account. For your own shop, you need a sales report from your card provider and a bank statement, both as CSV files.</p>
       </section>
       <Receipt payout={sampleReceipt} />
       <section className="points">
         <div>
           <h2>Reads any provider’s file</h2>
-          <p>Familiar columns are matched straight away. AI reads the rest from the column names, and never sees your customers’ details.</p>
+          <p>Familiar columns are matched straight away. {ai ? 'AI reads the rest from the column names, and never sees your customers’ details.' : 'For any others, you choose what each one holds and see the result first.'}</p>
         </div>
         <div>
           <h2>Finds the reason</h2>
-          <p>A missed sale, a refund taken twice, a payout that never came. When several sales are mixed up, AI searches for the combination.</p>
+          <p>A missed sale, a refund taken twice, a payout that never came. {ai && 'When several sales are mixed up, AI searches for the combination.'}</p>
         </div>
         <div>
           <h2>Checks its own work</h2>
-          <p>AI can be wrong about money. PayTrace only shows a cause if the figures add up to the cent.</p>
+          <p>PayTrace only shows a cause if the figures add up to the cent. If nothing fits, it says so.</p>
         </div>
       </section>
     </main>

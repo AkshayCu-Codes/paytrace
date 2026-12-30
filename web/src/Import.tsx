@@ -23,7 +23,7 @@ const steps: Record<Source, { title: string; help: string; fields: Field[] }> = 
   },
 }
 
-export default function Import({ shop, onDone }: { shop: string; onDone: () => void }) {
+export default function Import({ onDone }: { onDone: () => void }) {
   const [source, setSource] = useState<Source>('SALES')
   const [done, setDone] = useState<Partial<Record<Source, Imported>>>({})
   const finished = (result: Imported) => {
@@ -38,7 +38,7 @@ export default function Import({ shop, onDone }: { shop: string; onDone: () => v
         <button aria-pressed={source === 'BANK'} onClick={() => setSource('BANK')}>2. Bank statement{done.BANK && ' ✓'}</button>
       </div>
       <div aria-live="polite">{Object.entries(done).map(([key, result]) => <Summary key={key} source={key as Source} result={result} />)}</div>
-      <Step key={source + (done[source] ? 'again' : '')} shop={shop} source={source} onImported={finished} />
+      <Step key={source + (done[source] ? 'again' : '')} source={source} onImported={finished} />
       {(done.SALES || done.BANK) && <button className={done.BANK ? 'main' : ''} onClick={onDone}>See my results</button>}
     </main>
   )
@@ -55,7 +55,7 @@ function Summary({ source, result: r }: { source: Source; result: Imported }) {
   )
 }
 
-function Step({ shop, source, onImported }: { shop: string; source: Source; onImported: (r: Imported) => void }) {
+function Step({ source, onImported }: { source: Source; onImported: (r: Imported) => void }) {
   const step = steps[source]
   const [file, setFile] = useState<File>()
   const [preview, setPreview] = useState<Preview>()
@@ -81,14 +81,14 @@ function Step({ shop, source, onImported }: { shop: string; source: Source; onIm
     setPreview(undefined)
     run(async () => {
       if (chosen.size > 5 * 1024 * 1024) throw new Error('This file is larger than 5 MB. Split it by month.')
-      const found = await previewFile(shop, chosen, source, provider)
+      const found = await previewFile(chosen, source, provider)
       setPreview(found)
       setProvider(found.provider)
     })
   }
 
   const change = (mapping: Mapping, payer = provider) => run(async () => {
-    const next = await previewFile(shop, file!, source, payer, mapping)
+    const next = await previewFile(file!, source, payer, mapping)
     setPreview({ ...next, foundBy: preview!.foundBy })
   })
 
@@ -158,7 +158,7 @@ function Step({ shop, source, onImported }: { shop: string; source: Source; onIm
             </details>
           )}
           <button className="main" disabled={busy || !ready || !preview.ready}
-            onClick={() => run(async () => onImported(await importFile(shop, file!, source, provider, m)))}>
+            onClick={() => run(async () => onImported(await importFile(file!, source, provider, m)))}>
             {busy ? 'Working…' : `Add ${preview.ready} ${source === 'SALES' ? 'sales and refunds' : 'deposits'}`}
           </button>
         </>
