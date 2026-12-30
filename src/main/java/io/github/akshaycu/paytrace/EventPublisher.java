@@ -12,7 +12,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 
 @Component
-class EventPublisher {
+public class EventPublisher {
 
     private final KafkaTemplate<String, String> kafka;
     private final ObjectMapper json;

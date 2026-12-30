@@ -35,7 +35,7 @@ public class PaymentEventConsumer {
         if (!problems.isEmpty()) throw new ConstraintViolationException(problems);
 
         boolean recorded = ledger.record(event);
-        metrics.counter("paytrace.events", "result", recorded ? "recorded" : "duplicate").increment();
-        if (!recorded) log.info("Skipped duplicate event {}", event.eventId());
+        metrics.counter("paytrace.events", "result", recorded ? "recorded" : "skipped").increment();
+        if (!recorded) log.info("Skipped event {}: already recorded, or its shop was deleted", event.eventId());
     }
 }

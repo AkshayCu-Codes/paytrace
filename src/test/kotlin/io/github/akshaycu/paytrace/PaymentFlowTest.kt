@@ -1,42 +1,43 @@
 package io.github.akshaycu.paytrace
 
 import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.ObjectMapper
+import jakarta.validation.Validator
 import org.apache.kafka.clients.consumer.ConsumerConfig
 import org.apache.kafka.clients.consumer.KafkaConsumer
 import org.apache.kafka.common.serialization.StringDeserializer
 import org.awaitility.Awaitility.await
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
-import org.springframework.boot.test.web.client.TestRestTemplate
 import org.springframework.http.HttpStatus
 import org.springframework.kafka.core.KafkaTemplate
 import java.time.Duration
+import java.time.LocalDate
 import java.util.UUID
 
 class PaymentFlowTest @Autowired constructor(
-    private val http: TestRestTemplate,
+    private val events: EventPublisher,
+    private val validator: Validator,
     private val kafka: KafkaTemplate<String, String>,
+    private val ledger: LedgerRepository,
+    private val json: ObjectMapper,
 ) : AppTest() {
-    private val merchant = "m-${UUID.randomUUID()}"
+    private fun event(type: String, amount: Long, fee: Long = 0, id: UUID = UUID.randomUUID(), currency: String = "EUR") =
+        PaymentEvent(id, merchant, PaymentEvent.Type.valueOf(type), amount, fee, currency, LocalDate.of(2026, 12, 1), null)
 
-    private fun event(type: String, amount: Long, fee: Long = 0, id: UUID = UUID.randomUUID(), currency: String = "EUR") = mapOf(
-        "eventId" to id, "merchantId" to merchant, "type" to type, "amountCents" to amount,
-        "feeCents" to fee, "currency" to currency, "businessDate" to "2026-12-01",
-    )
-
-    private fun post(event: Map<String, Any>) = http.postForEntity("/api/events", event, String::class.java).statusCode
+    private fun send(vararg sent: PaymentEvent) = events.publish(sent.toList())
 
     private fun report(from: String = "2026-12-01", to: String = "2026-12-31") =
-        http.getForEntity("/api/merchants/$merchant/report?from=$from&to=$to", JsonNode::class.java)
+        shop.http.getForEntity("/api/shop/report?from=$from&to=$to", JsonNode::class.java)
 
     private fun eventually(check: () -> Unit) = await().atMost(Duration.ofSeconds(30)).ignoreExceptions().untilAsserted { check() }
 
     @Test
     fun `reports payments, refunds, fees and payouts for the day`() {
-        listOf(event("PAYMENT", 10_000, 250), event("REFUND", 2_000), event("PAYOUT", 7_750))
-            .forEach { assertEquals(HttpStatus.ACCEPTED, post(it)) }
+        send(event("PAYMENT", 10_000, 250), event("REFUND", 2_000), event("PAYOUT", 7_750))
 
         eventually {
             val day = report().body!!.single()
@@ -51,8 +52,8 @@ class PaymentFlowTest @Autowired constructor(
     @Test
     fun `counts an event once when it is delivered twice`() {
         val payment = event("PAYMENT", 5_000, 100)
-        repeat(2) { post(payment) }
-        post(event("REFUND", 1)) // same merchant, so it is processed after both deliveries
+        repeat(2) { send(payment) }
+        send(event("REFUND", 1)) // same merchant, so it is processed after both deliveries
 
         eventually {
             val day = report().body!!.single()
@@ -63,8 +64,8 @@ class PaymentFlowTest @Autowired constructor(
 
     @Test
     fun `keeps currencies apart`() {
-        post(event("PAYMENT", 1_000))
-        post(event("PAYMENT", 3_000, currency = "GBP"))
+        send(event("PAYMENT", 1_000))
+        send(event("PAYMENT", 3_000, currency = "GBP"))
 
         eventually { assertEquals(listOf("EUR", "GBP"), report().body!!.map { it["currency"].asText() }) }
     }
@@ -74,7 +75,7 @@ class PaymentFlowTest @Autowired constructor(
         val bad = """{"merchantId":"$merchant","type":"PAYMENT","amountCents":-5}"""
         kafka.send("payment-events", merchant, bad).get()
         kafka.send("payment-events", merchant, "not json $merchant").get()
-        post(event("PAYMENT", 900))
+        send(event("PAYMENT", 900))
 
         eventually { assertEquals(900, report().body!!.single()["paymentsCents"].asLong()) }
         val config = mapOf<String, Any>(
@@ -93,11 +94,29 @@ class PaymentFlowTest @Autowired constructor(
     }
 
     @Test
-    fun `rejects invalid requests`() {
-        assertEquals(HttpStatus.BAD_REQUEST, post(event("PAYMENT", 0)))
-        assertEquals(HttpStatus.BAD_REQUEST, post(event("PAYMENT", 100, fee = 101)))
-        assertEquals(HttpStatus.BAD_REQUEST, post(event("REFUND", 100, fee = 1)))
-        assertEquals(HttpStatus.BAD_REQUEST, post(event("PAYMENT", 100, currency = "euro")))
+    fun `does not bring back a deleted shop when its events arrive late`() {
+        val late = event("PAYMENT", 5_000)
+        val deleted = merchant
+        assertEquals(HttpStatus.NO_CONTENT, shop.delete("/api/account"))
+
+        send(late)
+        val other = visitor().apply { signUp() }
+        // The same key goes to the same partition, so the late event has been handled once this one is recorded.
+        kafka.send("payment-events", deleted, json.writeValueAsString(PaymentEvent(UUID.randomUUID(), accounts.findLogin(other.email).get().id,
+            PaymentEvent.Type.PAYMENT, 700, 0, "EUR", LocalDate.of(2026, 12, 1), null))).get()
+
+        eventually { assertEquals(1, other.http.getForObject("/api/shop/overview", JsonNode::class.java)!!["settlements"].size()) }
+        assertEquals(0, ledger.count(deleted))
+    }
+
+    @Test
+    fun `rejects invalid events`() {
+        fun valid(event: PaymentEvent) = validator.validate(event).isEmpty()
+        assertTrue(valid(event("PAYMENT", 100, fee = 100)))
+        assertFalse(valid(event("PAYMENT", 0)))
+        assertFalse(valid(event("PAYMENT", 100, fee = 101)))
+        assertFalse(valid(event("REFUND", 100, fee = 1)))
+        assertFalse(valid(event("PAYMENT", 100, currency = "euro")))
         assertEquals(HttpStatus.BAD_REQUEST, report(from = "2026-12-31", to = "2026-12-01").statusCode)
     }
 }

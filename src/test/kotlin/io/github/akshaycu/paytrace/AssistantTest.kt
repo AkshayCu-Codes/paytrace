@@ -7,18 +7,15 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
-import org.springframework.boot.test.web.client.TestRestTemplate
 import java.time.LocalDate
 import java.util.UUID
 
 class AssistantTest @Autowired constructor(
-    private val http: TestRestTemplate,
     private val ledger: LedgerRepository,
 ) : AppTest() {
-    private val merchant = "m-${UUID.randomUUID()}"
 
     private fun sale() = ledger.record(PaymentEvent(UUID.randomUUID(), merchant, Type.PAYMENT, 123_456, 2_000, "EUR", LocalDate.of(2026, 12, 1), null))
-    private fun ask() = http.postForEntity("/api/merchants/$merchant/questions", mapOf("question" to "What did I sell?"), JsonNode::class.java).body!!
+    private fun ask() = shop.post("/api/shop/questions", mapOf("question" to "What did I sell?")).body!!
     private fun looksUpTotals() = FakeClaude.callsTool("get_totals", mapOf("from" to "2026-12-01", "to" to "2026-12-31"))
 
     @Test

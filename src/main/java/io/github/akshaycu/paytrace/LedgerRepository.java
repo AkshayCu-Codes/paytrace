@@ -19,16 +19,16 @@ public class LedgerRepository {
         this.jdbc = jdbc;
     }
 
-    /** Returns false if this event was already recorded. */
+    /** Returns false if this event was already recorded, or its shop has been deleted since it was sent. */
     public boolean record(PaymentEvent e) {
         return jdbc.sql("""
                 INSERT INTO ledger_entry
                     (event_id, merchant_id, type, amount_cents, fee_cents, currency, business_date, reference)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                SELECT ?, id, ?, ?, ?, ?, ?, ? FROM account WHERE id = ?
                 ON CONFLICT (event_id) DO NOTHING
                 """)
-                .params(e.eventId(), e.merchantId(), e.type().name(), e.amountCents(),
-                        e.feeCents(), e.currency(), e.businessDate(), e.reference())
+                .params(e.eventId(), e.type().name(), e.amountCents(),
+                        e.feeCents(), e.currency(), e.businessDate(), e.reference(), e.merchantId())
                 .update() == 1;
     }
 
@@ -81,6 +81,10 @@ public class LedgerRepository {
 
     int deleteAll(String merchantId) {
         return jdbc.sql("DELETE FROM ledger_entry WHERE merchant_id = ?").param(merchantId).update();
+    }
+
+    int count(String merchantId) {
+        return jdbc.sql("SELECT count(*) FROM ledger_entry WHERE merchant_id = ?").param(merchantId).query(Integer.class).single();
     }
 
     /** Which of these events are already recorded. */

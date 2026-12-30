@@ -5,8 +5,6 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
-import org.springframework.beans.factory.annotation.Autowired
-import org.springframework.boot.test.web.client.TestRestTemplate
 import org.springframework.core.io.ByteArrayResource
 import org.springframework.http.HttpEntity
 import org.springframework.http.HttpHeaders
@@ -15,12 +13,9 @@ import org.springframework.http.MediaType
 import org.springframework.util.LinkedMultiValueMap
 import java.nio.file.Files
 import java.nio.file.Path
-import java.util.UUID
 
 /** Follows a shop owner from two files to a list of wrong payouts. */
-class ImportFlowTest @Autowired constructor(private val http: TestRestTemplate) : AppTest() {
-    private val shop = "/api/merchants/shop-${UUID.randomUUID()}"
-
+class ImportFlowTest : AppTest() {
     private fun sample(name: String) = Files.readString(Path.of("web/public/samples/$name"))
 
     private fun send(path: String, text: String, source: String, mapping: JsonNode? = null, provider: String = "") = run {
@@ -31,7 +26,7 @@ class ImportFlowTest @Autowired constructor(private val http: TestRestTemplate) 
         form.add("source", source)
         form.add("provider", provider)
         if (mapping != null) form.add("mapping", HttpEntity(mapping, HttpHeaders().apply { contentType = MediaType.APPLICATION_JSON }))
-        http.postForEntity("$shop$path", form, JsonNode::class.java)
+        shop.post("/api/shop$path", form)
     }
 
     /** Accepts the columns the preview suggests, as the page does. */
@@ -42,7 +37,7 @@ class ImportFlowTest @Autowired constructor(private val http: TestRestTemplate) 
         return send("/imports", sample(name), source, preview["mapping"], provider).body!!
     }
 
-    private fun overview() = http.getForEntity("$shop/overview", JsonNode::class.java).body!!
+    private fun overview() = shop.http.getForObject("/api/shop/overview", JsonNode::class.java)!!
 
     @Test
     fun `finds every mistake in the sample files`() {
@@ -76,7 +71,7 @@ class ImportFlowTest @Autowired constructor(private val http: TestRestTemplate) 
         assertEquals(0, second["added"].asInt())
         assertEquals(first["added"].asInt(), second["alreadyThere"].asInt())
 
-        http.delete(shop)
+        shop.delete("/api/shop")
         assertTrue(overview()["settlements"].isEmpty)
     }
 

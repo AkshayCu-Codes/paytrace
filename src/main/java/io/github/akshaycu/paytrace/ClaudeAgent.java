@@ -29,26 +29,31 @@ class ClaudeAgent {
 
     /** Claude cannot be reached, for example because no credentials are set. */
     static class UnavailableException extends RuntimeException {
-        UnavailableException(Throwable cause) {
-            super("Claude is not available", cause);
+        UnavailableException(String message, Throwable cause) {
+            super(message, cause);
         }
     }
 
     private static final Logger log = LoggerFactory.getLogger(ClaudeAgent.class);
     private static final int MAX_REQUESTS = 6;
+    private static final String AWAY = "The AI helper is not available right now. Everything else still works.";
 
     private final ObjectProvider<AnthropicClient> claude;
     private final ObjectMapper json;
     private final String model;
+    private final AiAllowance allowance;
 
-    ClaudeAgent(ObjectProvider<AnthropicClient> claude, ObjectMapper json, @Value("${paytrace.model}") String model) {
+    ClaudeAgent(ObjectProvider<AnthropicClient> claude, ObjectMapper json, @Value("${paytrace.model}") String model, AiAllowance allowance) {
         this.claude = claude;
         this.json = json;
         this.model = model;
+        this.allowance = allowance;
     }
 
     /** Returns null if Claude gives no usable answer. */
     <T> T run(Class<T> answer, String instructions, List<Class<?>> tools, String task, Function<BetaToolUseBlock, Object> runTool) {
+        if (!allowance.enabled()) throw new UnavailableException(AWAY, null);
+        if (!allowance.take()) throw new UnavailableException("The AI help for today is used up. Try again tomorrow. Everything else still works.", null);
         var params = MessageCreateParams.builder()
                 .model(model)
                 .maxTokens(16_000)
@@ -83,7 +88,7 @@ class ClaudeAgent {
             return null;
         } catch (AnthropicException | BeansException e) {
             log.warn("Claude request failed: {}", e.toString());
-            throw new UnavailableException(e);
+            throw new UnavailableException(AWAY, e);
         }
         log.warn("Claude reached the limit of {} requests", MAX_REQUESTS);
         return null;

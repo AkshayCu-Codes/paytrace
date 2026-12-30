@@ -7,16 +7,13 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
-import org.springframework.boot.test.web.client.TestRestTemplate
 import org.springframework.http.HttpStatus
 import java.time.LocalDate
 import java.util.UUID
 
 class PayoutInvestigatorTest @Autowired constructor(
-    private val http: TestRestTemplate,
     private val ledger: LedgerRepository,
 ) : AppTest() {
-    private val merchant = "m-${UUID.randomUUID()}"
     private val day = LocalDate.of(2026, 12, 1)
 
     private fun record(type: Type, amount: Long, fee: Long = 0, date: LocalDate = day, owner: String = merchant, reference: String? = null): String {
@@ -34,7 +31,7 @@ class PayoutInvestigatorTest @Autowired constructor(
     }
 
     private fun proposes(cause: String, vararg evidence: String) = FakeClaude.answers(mapOf("cause" to cause, "evidence" to evidence))
-    private fun investigate() = http.postForEntity("/api/merchants/$merchant/investigations?date=$day&currency=EUR", null, JsonNode::class.java)
+    private fun investigate() = shop.post("/api/shop/investigations?date=$day&currency=EUR")
     private fun result() = investigate().body!!["result"]
 
     @Test
@@ -64,7 +61,7 @@ class PayoutInvestigatorTest @Autowired constructor(
     @Test
     fun `never shows the model another merchant or a reference`() {
         twoLeftOut()
-        val other = record(Type.PAYMENT, 777, owner = "other-$merchant")
+        val other = record(Type.PAYMENT, 777, owner = accounts.createDemo())
         FakeClaude.callsTool("list_entries", mapOf("date" to "$day"))
         proposes("UNKNOWN")
 
