@@ -30,7 +30,7 @@ The amount check has a limit: it does not prove that a correct amount is used in
 
 You need JDK 21 or later, Maven and Node.js. Docker is not needed.
 
-1. Start the app. This also starts a temporary PostgreSQL and Kafka, and data is lost when it stops.
+1. Start the app on your own computer. This also starts a temporary PostgreSQL and Kafka, and data is lost when it stops.
 
    ```bash
    mvn spring-boot:test-run -Dspring-boot.run.main-class=io.github.akshaycu.paytrace.LocalServicesKt
@@ -42,15 +42,36 @@ You need JDK 21 or later, Maven and Node.js. Docker is not needed.
    cd web && npm install && npm run dev
    ```
 
-3. Choose **Try it with a sample café**. The made-up files contain five payout problems, and one of them needs the AI. The files are in [web/public/samples](web/public/samples).
+3. Choose **Try it with a sample café**, or create an account. The made-up files contain five payout problems, and one of them needs the AI. The files are in [web/public/samples](web/public/samples).
 
-To use the AI, set up Claude API credentials before step 1. Each request is paid.
+The AI is off by default, because each request is paid. To use it, run these before step 1:
 
 ```bash
+export PAYTRACE_AI=true
 ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
 ```
 
+Each shop can use the AI 20 times a day, a sample visitor 5 times, and the whole site 200 times.
+
 Run the tests with `mvn verify`. They use a real PostgreSQL and Kafka. The AI is replaced by scripted replies, so the tests check how its answers are handled, not how good they are.
+
+## Put it online
+
+One Linux server with 4 GB of memory runs everything: the app, PostgreSQL, Kafka, and Caddy, which provides HTTPS.
+
+On a new Ubuntu server, paste [server-setup.sh](server-setup.sh) into the "user data" box when you create it, and allow ports 80 and 443. The site is ready after about ten minutes.
+
+On a server that already has Docker:
+
+```bash
+git clone https://github.com/AkshayCu-Codes/paytrace.git && cd paytrace
+printf 'SITE_ADDRESS=paytrace.example.com\nDB_PASSWORD=%s\n' "$(openssl rand -hex 24)" > .env
+docker compose up -d --build
+```
+
+- **Update:** `git pull && docker compose up -d --build`
+- **Back up:** `docker compose exec postgres pg_dump -U paytrace paytrace > backup.sql`
+- **Switch on the AI:** add `PAYTRACE_AI=true` and `ANTHROPIC_API_KEY` to `.env`, then run `docker compose up -d`
 
 ## How it works
 
@@ -66,12 +87,21 @@ React page <- API <- causes and messages <- matching deposits to sales <------+
 - **Duplicates:** the same file row always gets the same event ID, and that ID is the primary key. Uploading a file twice, or receiving a Kafka message twice, counts each sale once.
 - **Bad data:** unreadable rows are listed with their line number and left out. Invalid Kafka messages go to `payment-events-dlt`.
 - **Money:** amounts are whole cents in a `long`, never floating point.
-- **Other systems** can send single events to `POST /api/events` and read daily totals from `GET /api/merchants/{id}/report`.
+
+## Accounts and security
+
+- A shop's data belongs to its login. The server takes the shop from the session and never from the address, so one shop cannot ask for another's data.
+- Passwords are stored with bcrypt. Repeated wrong guesses are blocked for up to 15 minutes.
+- The login cookie cannot be read by scripts, and every change needs a token that other websites cannot send.
+- Customer names, card details and other columns in the files are never saved.
+- Owners can delete their files or their whole account. Sample shops are deleted after a day.
+- Only Caddy can be reached from the internet. The database and Kafka have no open ports.
 
 ## Limits
 
-- **Not ready for real shops yet.** There are no accounts. A shop is identified by a long random ID kept in the browser, and anyone with that ID can see its data.
-- There is no limit on how many paid AI requests a visitor can make.
+- This is a personal project, and it has not had an outside security review.
+- Email addresses are not verified, and a forgotten password cannot be reset, because the app does not send email.
+- Everything runs on one server, so the site is down while that server is down. Backups are not automatic.
 - Chargebacks, refunds with fees, and Excel files are not supported.
-- **Delete my data** removes the shop's records from the database. Copies stay in Kafka until its own retention period ends.
+- Deleted records leave the database at once. Copies in Kafka are cleared automatically, normally within two days.
 - Questions, amounts and dates sent to the AI are kept by Anthropic for 30 days.
