@@ -12,6 +12,10 @@ The owner adds two CSV files, a sales report and a bank statement. PayTrace then
 - writes a message to send to the provider
 - answers questions such as "How much did I pay in fees?"
 
+[![The results page: the café looks to be owed €445.79, with five payout problems listed](docs/results.png)](docs/demo.mp4)
+
+[Watch the demo](docs/demo.mp4) (1 min 27 s, captions, no sound). The shop and its data are made up.
+
 ## AI that has to prove its answer
 
 Language models make mistakes with money, so code checks what the AI says before the owner sees it.
