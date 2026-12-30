@@ -7,7 +7,12 @@ import org.springframework.kafka.test.EmbeddedKafkaKraftBroker
 /** Real PostgreSQL and Kafka, started inside the test run, so Docker is not needed. */
 object LocalServices {
     private val postgres: EmbeddedPostgres = EmbeddedPostgres.start()
-    private val kafka = EmbeddedKafkaKraftBroker(1, 3).apply { afterPropertiesSet() }
+    private val kafka = EmbeddedKafkaKraftBroker(1, 3).apply {
+        // Kafka reserves disk space for every partition, and Windows cannot always delete it afterwards. This keeps it small.
+        brokerProperty("offsets.topic.num.partitions", "1")
+        brokerProperty("log.index.size.max.bytes", "65536")
+        afterPropertiesSet()
+    }
 
     val brokers: String get() = kafka.brokersAsString
 

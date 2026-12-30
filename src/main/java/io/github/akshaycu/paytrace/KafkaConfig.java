@@ -2,7 +2,9 @@ package io.github.akshaycu.paytrace;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import jakarta.validation.ConstraintViolationException;
+import java.time.Duration;
 import org.apache.kafka.clients.admin.NewTopic;
+import org.apache.kafka.common.config.TopicConfig;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -17,12 +19,20 @@ public class KafkaConfig {
 
     @Bean
     NewTopic paymentEvents(@Value("${paytrace.topic}") String topic) {
-        return TopicBuilder.name(topic).partitions(3).replicas(1).build();
+        return topic(topic);
     }
 
     @Bean
     NewTopic deadLetters(@Value("${paytrace.topic}") String topic) {
-        return TopicBuilder.name(topic + "-dlt").partitions(3).replicas(1).build();
+        return topic(topic + "-dlt");
+    }
+
+    /** Messages are only needed until they reach the ledger. A short life means deleted data does not linger here. */
+    private static NewTopic topic(String name) {
+        return TopicBuilder.name(name).partitions(3).replicas(1)
+                .config(TopicConfig.RETENTION_MS_CONFIG, "" + Duration.ofDays(1).toMillis())
+                .config(TopicConfig.SEGMENT_MS_CONFIG, "" + Duration.ofHours(1).toMillis())
+                .build();
     }
 
     /** Retries temporary failures three times. Bad messages go straight to the dead-letter topic. */
