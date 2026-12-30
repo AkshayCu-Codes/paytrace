@@ -30,6 +30,9 @@ server:
   address: ${BIND_ADDRESS:127.0.0.1}
   port: ${PORT:8080}
   forward-headers-strategy: native   # reads the visitor's address and HTTPS from a proxy on the same private network
+  compression:
+    enabled: true
+    mime-types: text/css,text/javascript
   servlet.session.cookie:
     same-site: strict
     max-age: 7d

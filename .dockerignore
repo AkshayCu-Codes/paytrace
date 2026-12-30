@@ -1,0 +1,6 @@
+**
+!pom.xml
+!src/main
+!web
+web/node_modules
+web/dist
