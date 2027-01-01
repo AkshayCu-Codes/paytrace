@@ -26,6 +26,7 @@ const steps: Record<Source, { title: string; help: string; fields: Field[] }> = 
 export default function Import({ onDone }: { onDone: () => void }) {
   const [source, setSource] = useState<Source>('SALES')
   const [done, setDone] = useState<Partial<Record<Source, Imported>>>({})
+  const [saving, setSaving] = useState(false)
   const finished = (result: Imported) => {
     setDone(d => ({ ...d, [source]: result }))
     if (source === 'SALES') setSource('BANK')
@@ -38,8 +39,8 @@ export default function Import({ onDone }: { onDone: () => void }) {
         <button aria-pressed={source === 'BANK'} onClick={() => setSource('BANK')}>2. Bank statement{done.BANK && ' ✓'}</button>
       </div>
       <div aria-live="polite">{Object.entries(done).map(([key, result]) => <Summary key={key} source={key as Source} result={result} />)}</div>
-      <Step key={source + (done[source] ? 'again' : '')} source={source} onImported={finished} />
-      {(done.SALES || done.BANK) && <button className={done.BANK ? 'main' : ''} onClick={onDone}>See my results</button>}
+      <Step key={source + (done[source] ? 'again' : '')} source={source} onSaving={setSaving} onImported={finished} />
+      {(done.SALES || done.BANK) && <button className={done.BANK ? 'main' : ''} disabled={saving} onClick={onDone}>See my results</button>}
     </main>
   )
 }
@@ -55,7 +56,7 @@ function Summary({ source, result: r }: { source: Source; result: Imported }) {
   )
 }
 
-function Step({ source, onImported }: { source: Source; onImported: (r: Imported) => void }) {
+function Step({ source, onSaving, onImported }: { source: Source; onSaving: (saving: boolean) => void; onImported: (r: Imported) => void }) {
   const step = steps[source]
   const [file, setFile] = useState<File>()
   const [preview, setPreview] = useState<Preview>()
@@ -87,6 +88,16 @@ function Step({ source, onImported }: { source: Source; onImported: (r: Imported
       setProvider(found.provider)
       setChecked(found.provider)
     })
+  }
+
+  // Results opened before every row is saved would show a wrong total.
+  const save = async () => {
+    onSaving(true)
+    try {
+      onImported(await importFile(file!, source, provider, preview!.mapping))
+    } finally {
+      onSaving(false)
+    }
   }
 
   const change = (mapping: Mapping) => run(async () => {
@@ -184,7 +195,7 @@ function Step({ source, onImported }: { source: Source; onImported: (r: Imported
             </details>
           )}
           <button className="main" disabled={busy || !current || !preview.ready}
-            onClick={() => run(async () => onImported(await importFile(file!, source, provider, m)))}>
+            onClick={() => run(save)}>
             {busy ? 'Working…' : !ready ? 'Fill in the marked fields' : !current ? 'Looking for deposits…'
               : `Add ${preview.ready} ${source === 'SALES' ? 'transactions' : 'deposits'}`}
           </button>
