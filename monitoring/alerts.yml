@@ -1,0 +1,19 @@
+groups:
+  - name: paytrace
+    rules:
+      - alert: AppDown
+        expr: up{job="paytrace"} == 0
+        for: 1m
+        annotations:
+          summary: PayTrace has not answered for a minute.
+
+      - alert: EventsRejected
+        expr: increase(paytrace_events_total{result="rejected"}[10m]) > 0
+        annotations:
+          summary: Invalid payment events were set aside. Look in the payment-events-dlt topic.
+
+      - alert: LedgerBehind
+        expr: max(kafka_consumer_fetch_manager_records_lag_max) > 1000
+        for: 5m
+        annotations:
+          summary: More than 1000 payment events have been waiting for five minutes.

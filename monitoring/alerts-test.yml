@@ -1,0 +1,40 @@
+# Run with: promtool test rules alerts-test.yml
+rule_files: [alerts.yml]
+evaluation_interval: 15s
+tests:
+  - name: one missed check is not an alert, but a minute of them is
+    interval: 15s
+    input_series:
+      - { series: 'up{job="paytrace"}', values: "1 0x20" }
+    alert_rule_test:
+      - { eval_time: 30s, alertname: AppDown, exp_alerts: [] }
+      - eval_time: 2m
+        alertname: AppDown
+        exp_alerts:
+          - exp_labels: { job: paytrace }
+            exp_annotations: { summary: PayTrace has not answered for a minute. }
+
+  - name: one rejected event is an alert, and it clears later
+    interval: 15s
+    input_series:
+      - { series: 'paytrace_events_total{result="rejected"}', values: "0x8 1x100" }
+    alert_rule_test:
+      - { eval_time: 1m, alertname: EventsRejected, exp_alerts: [] }
+      - eval_time: 3m
+        alertname: EventsRejected
+        exp_alerts:
+          - exp_labels: { result: rejected }
+            exp_annotations: { summary: Invalid payment events were set aside. Look in the payment-events-dlt topic. }
+      - { eval_time: 20m, alertname: EventsRejected, exp_alerts: [] }
+
+  - name: a short queue or a short burst is fine, but a long delay is not
+    interval: 15s
+    input_series:
+      - { series: 'kafka_consumer_fetch_manager_records_lag_max', values: "NaN 900x20 5000x40" }
+    alert_rule_test:
+      - { eval_time: 5m, alertname: LedgerBehind, exp_alerts: [] }
+      - { eval_time: 8m, alertname: LedgerBehind, exp_alerts: [] }
+      - eval_time: 12m
+        alertname: LedgerBehind
+        exp_alerts:
+          - exp_annotations: { summary: More than 1000 payment events have been waiting for five minutes. }

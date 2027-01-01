@@ -77,6 +77,20 @@ docker compose up -d --build
 - **Back up:** `docker compose exec postgres pg_dump -U paytrace paytrace > backup.sql`
 - **Switch on the AI:** add `PAYTRACE_AI=true` and `ANTHROPIC_API_KEY` to `.env`, then run `docker compose up -d`
 
+### Monitoring
+
+```bash
+docker compose --profile monitoring up -d
+```
+
+This also starts Prometheus at http://localhost:9090, which only that computer can open. Its Alerts page shows when:
+
+- the app has been down for a minute
+- an invalid payment event was rejected in the last 10 minutes
+- more than 1000 events have been waiting for five minutes
+
+Alerts are only shown there. They are not sent by email. The [rules](monitoring/alerts.yml) have their own [tests](monitoring/alerts-test.yml).
+
 ## How it works
 
 ```

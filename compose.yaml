@@ -65,4 +65,13 @@ services:
       timeout: 10s
       start_period: 40s
 
-volumes: { caddy: {}, postgres: {}, kafka: {} }
+  # Optional: docker compose --profile monitoring up -d
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    profiles: [monitoring]
+    restart: unless-stopped
+    mem_limit: 256m
+    ports: ["127.0.0.1:9090:9090"]   # this computer only
+    volumes: ["./monitoring:/etc/prometheus:ro", "prometheus:/prometheus"]
+
+volumes: { caddy: {}, postgres: {}, kafka: {}, prometheus: {} }
