@@ -1,0 +1,4 @@
+# Added to the main compose.yaml for a load test, so the app can be reached without Caddy.
+services:
+  app:
+    ports: ["127.0.0.1:18080:8080"]   # this computer only

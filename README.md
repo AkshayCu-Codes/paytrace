@@ -114,6 +114,32 @@ React page <- API <- causes and messages <- matching deposits to sales <------+
 - **Monitoring:** counts of recorded, skipped and rejected events, request times and Kafka lag are at `/actuator/prometheus` on port 8081, which is not open to visitors.
 - **Money:** amounts are whole cents in a `long`, never floating point.
 
+## Load test
+
+Measured on 1 January 2027 on a laptop (Intel i5-11400H, 16 GB, Docker with 4 CPUs). The test ran twice, and the ranges cover both runs.
+
+| What | Result |
+|---|---|
+| Import 10,000 sales, just after the app starts | 23 to 25 s |
+| Import 10,000 sales, after that | 13 to 22 s |
+| Results page, 1 user | 51 to 61 a second, 95% within 38 ms |
+| Results page, 10 users | 154 to 165 a second, 95% within 131 ms |
+| Results page, 50 users | 58 to 165 a second, 95% within 0.6 s in one run and 3.6 s in the other |
+
+- Each shop had a month of made-up sales: 10,000 for the imports and 3,000 for the results page. Users asked again as soon as they had an answer.
+- There were no errors. Every row was saved once, the totals were right to the cent, and uploading a file again added nothing.
+- **Imports are the slow part**, because rows are saved one at a time. After 10 seconds the page stops waiting and says that some rows will appear soon. Most imports of this size took longer than that.
+- The test, the app, the database and other programs shared one laptop, and no network was involved. The numbers show roughly what to expect, not what a real server can do.
+
+To repeat it, start a separate copy, so that your own data is not touched. The test takes two to three minutes, and the last command deletes the copy.
+
+```bash
+export DB_PASSWORD=local-test-only
+docker compose -p paytrace-load -f compose.yaml -f loadtest/compose.yaml up -d --build --wait app
+node loadtest/load-test.mjs
+docker compose -p paytrace-load -f compose.yaml -f loadtest/compose.yaml down -v
+```
+
 ## Accounts and security
 
 - A shop's data belongs to its login. The server takes the shop from the session and never from the address, so one shop cannot ask for another's data.
