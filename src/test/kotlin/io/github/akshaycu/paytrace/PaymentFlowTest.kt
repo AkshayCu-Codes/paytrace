@@ -95,6 +95,16 @@ class PaymentFlowTest @Autowired constructor(
     }
 
     @Test
+    fun `keeps every good event around a bad one`() {
+        val good = List(600) { event("PAYMENT", 100) }
+        send(*good.take(300).toTypedArray())
+        kafka.send("payment-events", merchant, "not json either $merchant").get()
+        send(*good.drop(300).toTypedArray())
+
+        eventually { assertEquals(60_000, report().body!!.single()["paymentsCents"].asLong()) }
+    }
+
+    @Test
     fun `does not bring back a deleted shop when its events arrive late`() {
         val late = event("PAYMENT", 5_000)
         val deleted = merchant

@@ -14,7 +14,7 @@ class AssistantTest @Autowired constructor(
     private val ledger: LedgerRepository,
 ) : AppTest() {
 
-    private fun sale() = ledger.record(PaymentEvent(UUID.randomUUID(), merchant, Type.PAYMENT, 123_456, 2_000, "EUR", LocalDate.of(2026, 12, 1), null))
+    private fun sale() = ledger.record(listOf(PaymentEvent(UUID.randomUUID(), merchant, Type.PAYMENT, 123_456, 2_000, "EUR", LocalDate.of(2026, 12, 1), null)))
     private fun ask() = shop.post("/api/shop/questions", mapOf("question" to "What did I sell?")).body!!
     private fun looksUpTotals() = FakeClaude.callsTool("get_totals", mapOf("from" to "2026-12-01", "to" to "2026-12-31"))
 

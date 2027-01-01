@@ -6,9 +6,12 @@ import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.Validator;
+import java.util.ArrayList;
+import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.kafka.annotation.KafkaListener;
+import org.springframework.kafka.listener.BatchListenerFailedException;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -31,15 +34,35 @@ public class PaymentEventConsumer {
         this.skippedEvents = metrics.counter("paytrace.events", "result", "skipped");
     }
 
-    @KafkaListener(topics = "${paytrace.topic}")
-    public void onEvent(String message) throws JsonProcessingException {
+    /** Saves many events at a time, because one database round trip for each is slow. */
+    @KafkaListener(topics = "${paytrace.topic}", batch = "true")
+    public void onEvents(List<String> messages) {
+        var events = new ArrayList<PaymentEvent>();
+        for (String message : messages) {
+            try {
+                events.add(read(message));
+            } catch (JsonProcessingException | ConstraintViolationException e) {
+                save(events);
+                // Names the bad message, so that only this one is set aside and the rest are sent again.
+                throw new BatchListenerFailedException("Invalid event", e, events.size());
+            }
+        }
+        save(events);
+    }
+
+    private PaymentEvent read(String message) throws JsonProcessingException {
         PaymentEvent event = json.readValue(message, PaymentEvent.class);
         // Other producers can write to the topic, so check again here.
         var problems = validator.validate(event);
         if (!problems.isEmpty()) throw new ConstraintViolationException(problems);
+        return event;
+    }
 
-        boolean recorded = ledger.record(event);
-        (recorded ? recordedEvents : skippedEvents).increment();
-        if (!recorded) log.info("Skipped event {}: already recorded, or its shop was deleted", event.eventId());
+    private void save(List<PaymentEvent> events) {
+        int recorded = ledger.record(events);
+        int skipped = events.size() - recorded;
+        recordedEvents.increment(recorded);
+        skippedEvents.increment(skipped);
+        if (skipped > 0) log.info("Skipped {} events: already recorded, or their shop was deleted", skipped);
     }
 }

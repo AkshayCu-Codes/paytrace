@@ -17,7 +17,7 @@ class AccountTest @Autowired constructor(
     private val jdbc: JdbcClient,
 ) : AppTest() {
     private fun sale(owner: String) = ledger.record(
-        PaymentEvent(UUID.randomUUID(), owner, PaymentEvent.Type.PAYMENT, 1_000, 20, "EUR", LocalDate.of(2026, 12, 1), null),
+        listOf(PaymentEvent(UUID.randomUUID(), owner, PaymentEvent.Type.PAYMENT, 1_000, 20, "EUR", LocalDate.of(2026, 12, 1), null)),
     )
 
     private fun sales(visitor: Visitor) = visitor.http.getForObject("/api/shop/overview", JsonNode::class.java)!!["settlements"].size()

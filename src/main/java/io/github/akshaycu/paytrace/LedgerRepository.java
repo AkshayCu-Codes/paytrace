@@ -2,34 +2,39 @@ package io.github.akshaycu.paytrace;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 @Repository
 public class LedgerRepository {
 
     private final JdbcClient jdbc;
+    private final JdbcTemplate batches;
 
-    public LedgerRepository(JdbcClient jdbc) {
+    public LedgerRepository(JdbcClient jdbc, JdbcTemplate batches) {
         this.jdbc = jdbc;
+        this.batches = batches;
     }
 
-    /** Returns false if this event was already recorded, or its shop has been deleted since it was sent. */
-    public boolean record(PaymentEvent e) {
-        return jdbc.sql("""
+    /** Returns how many were added. Events already recorded, or whose shop has since been deleted, are left out. */
+    @Transactional
+    public int record(List<PaymentEvent> events) {
+        int[] added = batches.batchUpdate("""
                 INSERT INTO ledger_entry
                     (event_id, merchant_id, type, amount_cents, fee_cents, currency, business_date, reference)
                 SELECT ?, id, ?, ?, ?, ?, ?, ? FROM account WHERE id = ?
                 ON CONFLICT (event_id) DO NOTHING
-                """)
-                .params(e.eventId(), e.type().name(), e.amountCents(),
-                        e.feeCents(), e.currency(), e.businessDate(), e.reference(), e.merchantId())
-                .update() == 1;
+                """, events.stream().map(e -> new Object[] {e.eventId(), e.type().name(), e.amountCents(),
+                        e.feeCents(), e.currency(), e.businessDate(), e.reference(), e.merchantId()}).toList());
+        return Arrays.stream(added).sum();
     }
 
     public List<DailyReport> dailyReport(String merchantId, LocalDate from, LocalDate to) {

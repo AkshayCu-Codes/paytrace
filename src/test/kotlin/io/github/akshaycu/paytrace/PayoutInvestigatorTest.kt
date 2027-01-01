@@ -18,7 +18,7 @@ class PayoutInvestigatorTest @Autowired constructor(
 
     private fun record(type: Type, amount: Long, fee: Long = 0, date: LocalDate = day, owner: String = merchant, reference: String? = null): String {
         val id = UUID.randomUUID()
-        ledger.record(PaymentEvent(id, owner, type, amount, fee, "EUR", date, reference))
+        ledger.record(listOf(PaymentEvent(id, owner, type, amount, fee, "EUR", date, reference)))
         return id.toString()
     }
 

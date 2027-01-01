@@ -121,15 +121,16 @@ Measured on 1 January 2027 on a laptop (Intel i5-11400H, 16 GB, Docker with 4 CP
 
 | What | Result |
 |---|---|
-| Import 10,000 sales, just after the app starts | 23 to 25 s |
-| Import 10,000 sales, after that | 13 to 22 s |
-| Results page, 1 user | 51 to 61 a second, 95% within 38 ms |
-| Results page, 10 users | 154 to 165 a second, 95% within 131 ms |
-| Results page, 50 users | 58 to 165 a second, 95% within 0.6 s in one run and 3.6 s in the other |
+| Import 10,000 sales, just after the app starts | 4 to 5 s |
+| Import 10,000 sales, after that | 2 to 15 s, usually 3 to 6 s |
+| Results page, 1 user | 40 to 54 a second, 95% within 46 ms |
+| Results page, 10 users | 70 to 93 a second, 95% within 0.4 s |
+| Results page, 50 users | 63 to 102 a second, 95% within 2 s |
 
 - Each shop had a month of made-up sales: 10,000 for the imports and 3,000 for the results page. Users asked again as soon as they had an answer.
 - There were no errors. Every row was saved once, the totals were right to the cent, and uploading a file again added nothing.
-- **Imports are the slow part**, because rows are saved one at a time. After 10 seconds the page stops waiting and says that some rows will appear soon. Most imports of this size took longer than that.
+- **Saving rows in batches made imports faster.** When rows were saved one at a time, the same import took 13 to 25 s. The results page did not change, but its numbers were up to twice as high that day, so treat all of these as rough.
+- After 10 seconds the page stops waiting and says that some rows will appear soon.
 - The test, the app, the database and other programs shared one laptop, and no network was involved. The numbers show roughly what to expect, not what a real server can do.
 
 To repeat it, start a separate copy, so that your own data is not touched. The test takes two to three minutes, and the last command deletes the copy.
