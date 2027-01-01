@@ -1,5 +1,7 @@
 # PayTrace
 
+[![Build](https://github.com/AkshayCu-Codes/paytrace/actions/workflows/build.yml/badge.svg)](https://github.com/AkshayCu-Codes/paytrace/actions/workflows/build.yml)
+
 PayTrace helps small shops and cafés check that their card provider paid them the right amount.
 
 A café takes hundreds of card payments a week. The provider adds them up, takes its fees and refunds, and sends one deposit, sometimes for several days together. If a sale is missed or a refund is taken twice, the owner sees only a deposit that looks about right.
@@ -57,7 +59,7 @@ ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.co
 
 Each shop can use the AI 20 times a day, a sample visitor 5 times, and the whole site 200 times.
 
-Run the tests with `mvn verify`. They use a real PostgreSQL and Kafka. The AI is replaced by scripted replies, so the tests check how its answers are handled, not how good they are.
+Run the tests with `mvn verify`. They use a real PostgreSQL and Kafka. The AI is replaced by scripted replies, so the tests check how its answers are handled, not how good they are. GitHub runs the same tests and builds the web page on [every push](.github/workflows/build.yml).
 
 ## Put it online
 
