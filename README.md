@@ -83,7 +83,12 @@ docker compose up -d --build
 docker compose --profile monitoring up -d
 ```
 
-This also starts Prometheus at http://localhost:9090, which only that computer can open. Its Alerts page shows when:
+This also starts two tools that only that computer can open:
+
+- **Grafana** at http://localhost:3000 shows payment events, rejected events, the Kafka queue, web requests and memory on one dashboard.
+- **Prometheus** at http://localhost:9090 collects the numbers and checks the alerts.
+
+The Alerts page in Prometheus shows when:
 
 - the app has been down for a minute
 - an invalid payment event was rejected in the last 10 minutes
