@@ -36,15 +36,16 @@ class PaymentFlowTest @Autowired constructor(
     private fun eventually(check: () -> Unit) = await().atMost(Duration.ofSeconds(30)).ignoreExceptions().untilAsserted { check() }
 
     @Test
-    fun `reports payments, refunds, fees and payouts for the day`() {
-        send(event("PAYMENT", 10_000, 250), event("REFUND", 2_000), event("PAYOUT", 7_750))
+    fun `reports payments, refunds, chargebacks, fees and payouts for the day`() {
+        send(event("PAYMENT", 10_000, 250), event("REFUND", 2_000), event("CHARGEBACK", 1_000, 1_500), event("PAYOUT", 5_250))
 
         eventually {
             val day = report().body!!.single()
             assertEquals(10_000, day["paymentsCents"].asLong())
             assertEquals(2_000, day["refundsCents"].asLong())
-            assertEquals(250, day["feesCents"].asLong())
-            assertEquals(7_750, day["paidOutCents"].asLong())
+            assertEquals(1_000, day["chargebacksCents"].asLong())
+            assertEquals(1_750, day["feesCents"].asLong())
+            assertEquals(5_250, day["paidOutCents"].asLong())
             assertEquals("BALANCED", day["status"].asText())
         }
     }
@@ -116,6 +117,7 @@ class PaymentFlowTest @Autowired constructor(
         assertFalse(valid(event("PAYMENT", 0)))
         assertFalse(valid(event("PAYMENT", 100, fee = 101)))
         assertFalse(valid(event("REFUND", 100, fee = 1)))
+        assertTrue(valid(event("CHARGEBACK", 100, fee = 1_500)))
         assertFalse(valid(event("PAYMENT", 100, currency = "euro")))
         assertEquals(HttpStatus.BAD_REQUEST, report(from = "2026-12-31", to = "2026-12-01").statusCode)
     }

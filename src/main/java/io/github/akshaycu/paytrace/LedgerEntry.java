@@ -11,6 +11,7 @@ public record LedgerEntry(UUID eventId, PaymentEvent.Type type, long amountCents
         return switch (type) {
             case PAYMENT -> amountCents - feeCents;
             case REFUND -> -amountCents;
+            case CHARGEBACK -> -amountCents - feeCents;
             case PAYOUT -> 0;
         };
     }

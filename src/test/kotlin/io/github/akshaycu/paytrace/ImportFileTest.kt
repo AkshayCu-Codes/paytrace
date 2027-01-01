@@ -56,6 +56,24 @@ class ImportFileTest {
     }
 
     @Test
+    fun `reads chargebacks, but not ones that were paid back`() {
+        val result = read(
+            """
+            Date,Type,Status,Amount,Fee,Transaction ID
+            2026-12-01,CHARGEBACK,SUCCESSFUL,-30.00,15.00,C1
+            2026-12-01,Dispute,lost,8.50,15.00,C2
+            2026-12-01,chargeback_withdrawal,SUCCESSFUL,5.00,0.00,C3
+            2026-12-01,dispute_reversal,SUCCESSFUL,30.00,0.00,C4
+            2026-12-01,DISPUTE,Won,30.00,0.00,C5
+            2026-12-01,PAYMENT,SUCCESSFUL,8.50,15.00,C6
+            """.trimIndent(),
+        )
+        assertEquals(listOf(3_000L to 1_500L, 850L to 1_500L, 500L to 0L), result.events().map { it.amountCents() to it.feeCents() })
+        assertEquals(setOf(PaymentEvent.Type.CHARGEBACK), result.events().map { it.type() }.toSet())
+        assertEquals(listOf(5L, 6L, 7L), result.problems().map { it.line() })
+    }
+
+    @Test
     fun `reads only the provider's deposits from a bank statement`() {
         val result = read("Date,Details,Debit,Credit\n02/12/2026,ACME PAY,,50.00\n02/12/2026,RENT,900.00,\n02/12/2026,A FRIEND,,20.00\n", Source.BANK, "acme pay")
         assertEquals(5_000, result.events().single().amountCents())

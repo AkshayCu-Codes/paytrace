@@ -22,11 +22,16 @@ public record PaymentEvent(
         @NotNull LocalDate businessDate,
         @Size(max = 100) String reference) {
 
-    public enum Type { PAYMENT, REFUND, PAYOUT }
+    public enum Type { PAYMENT, REFUND, CHARGEBACK, PAYOUT }
 
     @JsonIgnore
-    @AssertTrue(message = "only payments carry a fee, and it cannot exceed the amount")
+    @AssertTrue(message = "only payments and chargebacks carry a fee, and a payment's fee cannot exceed its amount")
     public boolean isFeeValid() {
-        return type == Type.PAYMENT ? feeCents <= amountCents : feeCents == 0;
+        return switch (type) {
+            case PAYMENT -> feeCents <= amountCents;
+            case CHARGEBACK -> true; // a flat fee, often more than a small sale
+            case REFUND, PAYOUT -> feeCents == 0;
+            case null -> true; // reported by @NotNull
+        };
     }
 }

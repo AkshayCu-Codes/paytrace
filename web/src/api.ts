@@ -1,7 +1,7 @@
 export type Status = 'MATCHED' | 'SHORT' | 'OVER' | 'MISSING' | 'PENDING'
 export type Source = 'SALES' | 'BANK'
 
-export type Entry = { eventId: string; type: 'PAYMENT' | 'REFUND' | 'PAYOUT'; amountCents: number; feeCents: number; businessDate: string; reference: string | null }
+export type Entry = { eventId: string; type: 'PAYMENT' | 'REFUND' | 'CHARGEBACK' | 'PAYOUT'; amountCents: number; feeCents: number; businessDate: string; reference: string | null }
 
 export type Payout = {
   from: string
@@ -9,6 +9,7 @@ export type Payout = {
   currency: string
   paymentsCents: number
   refundsCents: number
+  chargebacksCents: number
   feesCents: number
   dueCents: number
   receivedCents: number

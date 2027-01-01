@@ -118,15 +118,20 @@ final class Reconciler {
         List<LedgerEntry> entries = days.subList(g.first, g.last + 1).stream().flatMap(d -> sales.get(d).stream()).toList();
         long payments = 0;
         long refunds = 0;
+        long chargebacks = 0;
         long fees = 0;
         for (LedgerEntry e : entries) {
-            if (e.type() == PaymentEvent.Type.PAYMENT) payments += e.amountCents();
-            else refunds += e.amountCents();
+            switch (e.type()) {
+                case PAYMENT -> payments += e.amountCents();
+                case REFUND -> refunds += e.amountCents();
+                case CHARGEBACK -> chargebacks += e.amountCents();
+                case PAYOUT -> { }
+            }
             fees += e.feeCents();
         }
         long paid = g.deposits.stream().mapToLong(LedgerEntry::amountCents).sum();
         LocalDate last = days.get(g.last);
-        var total = new DailyReport(last, currency, payments, refunds, fees, paid);
+        var total = new DailyReport(last, currency, payments, refunds, chargebacks, fees, paid);
 
         Status status;
         if (g.deposits.isEmpty()) {

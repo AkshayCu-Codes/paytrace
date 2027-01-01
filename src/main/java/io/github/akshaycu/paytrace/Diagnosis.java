@@ -38,6 +38,9 @@ final class Diagnosis {
         var refundedTwice = s.sales().stream()
                 .filter(e -> e.type() == PaymentEvent.Type.REFUND && e.amountCents() == -difference).toList();
         if (!refundedTwice.isEmpty()) return confirmed(Cause.REFUND_TAKEN_TWICE, s, refundedTwice);
+        var chargedBackTwice = s.sales().stream()
+                .filter(e -> e.type() == PaymentEvent.Type.CHARGEBACK && e.netCents() == difference).toList();
+        if (!chargedBackTwice.isEmpty()) return confirmed(Cause.CHARGEBACK_TAKEN_TWICE, s, chargedBackTwice);
         if (Finding.explains(Cause.FEES_TAKEN_TWICE, s.total(), List.of(), List.of())) return confirmed(Cause.FEES_TAKEN_TWICE, s, List.of());
         return Investigation.needsReview();
     }
@@ -63,6 +66,8 @@ final class Diagnosis {
                         + " left out. " + (evidence.size() == 1 ? "It accounts" : "Together they account") + " for the exact difference.";
             }
             case REFUND_TAKEN_TWICE -> "The difference equals a refund of " + amount + ". It looks as if it was taken from you twice.";
+            case CHARGEBACK_TAKEN_TWICE -> "The difference equals a chargeback of " + amount
+                    + (evidence.getFirst().feeCents() > 0 ? ", including its fee" : "") + ". It looks as if it was taken from you twice.";
             case FEES_TAKEN_TWICE -> "The difference equals the fees for this payout. They look to have been charged twice.";
             case UNKNOWN -> "";
         };
@@ -93,6 +98,7 @@ final class Diagnosis {
             case DUPLICATE_PAYOUT -> "The same payout seems to have been sent twice.";
             case ENTRY_LEFT_OUT -> "The difference suggests that a transaction was left out of the payout.";
             case REFUND_TAKEN_TWICE -> "The difference suggests that a refund was deducted twice.";
+            case CHARGEBACK_TAKEN_TWICE -> "The difference suggests that a chargeback was deducted twice.";
             case FEES_TAKEN_TWICE -> "The difference suggests that the fees were deducted twice.";
             case UNKNOWN -> "";
         };
@@ -101,6 +107,7 @@ final class Diagnosis {
     private static String describe(LedgerEntry e, String currency) {
         String kind = e.type().name().charAt(0) + e.type().name().substring(1).toLowerCase(Locale.ENGLISH);
         return kind + " of " + Money.format(e.amountCents(), currency) + " on " + DATE.format(e.businessDate())
+                + (e.type() == PaymentEvent.Type.CHARGEBACK && e.feeCents() > 0 ? ", with a fee of " + Money.format(e.feeCents(), currency) : "")
                 + (e.reference() == null ? "" : ", reference " + e.reference());
     }
 

@@ -21,7 +21,7 @@ class ColumnFinder {
             @JsonPropertyDescription("Column with the date of the transaction, or an empty string") String date,
             @JsonPropertyDescription("Column with the amount before fees. In a bank statement, the column for money coming in") String amount,
             @JsonPropertyDescription("Column with the provider's fee, or an empty string") String fee,
-            @JsonPropertyDescription("Column that tells sales from refunds, or an empty string") String type,
+            @JsonPropertyDescription("Column that tells sales from refunds and chargebacks, or an empty string") String type,
             @JsonPropertyDescription("Column that tells successful from failed transactions, or an empty string") String status,
             @JsonPropertyDescription("Column with a unique transaction ID, or an empty string") String reference,
             @JsonPropertyDescription("Column with a currency code, or an empty string") String currency,

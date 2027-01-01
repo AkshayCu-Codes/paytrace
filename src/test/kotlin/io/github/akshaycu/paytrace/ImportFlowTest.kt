@@ -30,11 +30,13 @@ class ImportFlowTest : AppTest() {
     }
 
     /** Accepts the columns the preview suggests, as the page does. */
-    private fun upload(name: String, source: String, provider: String = ""): JsonNode {
-        val preview = send("/imports/preview", sample(name), source, provider = provider).body!!
+    private fun upload(name: String, source: String, provider: String = "") = uploadText(sample(name), source, provider)
+
+    private fun uploadText(text: String, source: String, provider: String = ""): JsonNode {
+        val preview = send("/imports/preview", text, source, provider = provider).body!!
         assertEquals("RULES", preview["foundBy"].asText())
         assertEquals(0, preview["problemCount"].asInt())
-        return send("/imports", sample(name), source, preview["mapping"], provider).body!!
+        return send("/imports", text, source, preview["mapping"], provider).body!!
     }
 
     private fun overview() = shop.http.getForObject("/api/shop/overview", JsonNode::class.java)!!
@@ -73,6 +75,26 @@ class ImportFlowTest : AppTest() {
 
         shop.delete("/api/shop")
         assertTrue(overview()["settlements"].isEmpty)
+    }
+
+    @Test
+    fun `explains a chargeback that was taken twice`() {
+        val sales = """
+            Transaction ID,Date,Type,Status,Amount,Fee,Currency
+            CB-201,2026-12-14,PAYMENT,SUCCESSFUL,120.00,2.04,EUR
+            CB-202,2026-12-14,PAYMENT,SUCCESSFUL,60.00,1.02,EUR
+            CB-203,2026-12-14,CHARGEBACK,SUCCESSFUL,25.00,15.00,EUR
+        """.trimIndent()
+        assertEquals(3, uploadText(sales, "SALES")["added"].asInt())
+        assertEquals(0, uploadText(sales, "SALES")["added"].asInt())
+        uploadText("Date,Details,Credit\n2026-12-15,HARBOUR PAY PAYOUT,96.94\n", "BANK", "Harbour Pay")
+
+        val payout = overview()["settlements"].single()
+        assertEquals(13_694, payout["dueCents"].asLong())
+        assertEquals(2_500, payout["chargebacksCents"].asLong())
+        assertEquals(-4_000, payout["differenceCents"].asLong())
+        assertEquals("CHARGEBACK_TAKEN_TWICE", payout["result"]["cause"].asText())
+        assertTrue(payout["message"].asText().contains("Chargeback of €25.00 on 14 December 2026, with a fee of €15.00, reference CB-203"))
     }
 
     private val german = "Buchungstag;Umsatz;Gebühr;Kunde\n01.12.2026;1.250,00;21,13;Erika Muster\n"

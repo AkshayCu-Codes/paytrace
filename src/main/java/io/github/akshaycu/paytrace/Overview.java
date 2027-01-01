@@ -10,8 +10,8 @@ public record Overview(List<Totals> totals, List<Row> settlements, List<LedgerEn
 
     public record Totals(String currency, long dueCents, long receivedCents, long feesCents, long shortCents, long overCents, long pendingCents) {}
 
-    public record Row(LocalDate from, LocalDate to, String currency, long paymentsCents, long refundsCents, long feesCents, long dueCents,
-                      long receivedCents, long differenceCents, Settlement.Status status, List<LocalDate> depositDates,
+    public record Row(LocalDate from, LocalDate to, String currency, long paymentsCents, long refundsCents, long chargebacksCents,
+                      long feesCents, long dueCents, long receivedCents, long differenceCents, Settlement.Status status, List<LocalDate> depositDates,
                       Investigation result, String message) {}
 
     static Overview of(Map<String, Reconciler.Result> byCurrency) {
@@ -48,8 +48,8 @@ public record Overview(List<Totals> totals, List<Row> settlements, List<LedgerEn
 
     static Row row(Settlement s, Investigation result) {
         DailyReport t = s.total();
-        return new Row(s.from(), t.businessDate(), t.currency(), t.paymentsCents(), t.refundsCents(), t.feesCents(), t.getExpectedPayoutCents(),
-                t.paidOutCents(), t.getDifferenceCents(), s.status(), s.deposits().stream().map(LedgerEntry::businessDate).toList(),
+        return new Row(s.from(), t.businessDate(), t.currency(), t.paymentsCents(), t.refundsCents(), t.chargebacksCents(),
+                t.feesCents(), t.getExpectedPayoutCents(), t.paidOutCents(), t.getDifferenceCents(), s.status(), s.deposits().stream().map(LedgerEntry::businessDate).toList(),
                 result, s.isProblem() ? Diagnosis.message(s, result) : null);
     }
 }

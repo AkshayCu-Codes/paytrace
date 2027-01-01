@@ -12,7 +12,7 @@ class FindingTest {
     private val day = LocalDate.of(2026, 12, 1)
 
     // Due: 100.00 - 20.00 - 2.50 = 77.50
-    private fun report(paidOut: Long) = DailyReport(day, "EUR", 10_000, 2_000, 250, paidOut)
+    private fun report(paidOut: Long) = DailyReport(day, "EUR", 10_000, 2_000, 0, 250, paidOut)
     private fun entry(type: Type, amount: Long, fee: Long = 0, date: LocalDate = day) = LedgerEntry(UUID.randomUUID(), type, amount, fee, date, null)
     private fun explains(cause: Cause, paidOut: Long, vararg cited: LedgerEntry) =
         Finding(cause, emptyList()).explains(report(paidOut), cited.toList(), cited.toList())
@@ -46,9 +46,12 @@ class FindingTest {
     }
 
     @Test
-    fun `refund or fees taken twice`() {
+    fun `refund, chargeback or fees taken twice`() {
         assertTrue(explains(Cause.REFUND_TAKEN_TWICE, 5_750, entry(Type.REFUND, 2_000)))
         assertFalse(explains(Cause.REFUND_TAKEN_TWICE, 5_750, entry(Type.PAYMENT, 2_000)))
+        assertTrue(explains(Cause.CHARGEBACK_TAKEN_TWICE, 3_750, entry(Type.CHARGEBACK, 2_500, 1_500)))
+        assertFalse(explains(Cause.CHARGEBACK_TAKEN_TWICE, 5_250, entry(Type.CHARGEBACK, 2_500, 1_500)), "the fee counts too")
+        assertFalse(explains(Cause.CHARGEBACK_TAKEN_TWICE, 3_750, entry(Type.REFUND, 4_000)))
         assertTrue(explains(Cause.FEES_TAKEN_TWICE, 7_500))
         assertFalse(explains(Cause.FEES_TAKEN_TWICE, 7_501))
     }

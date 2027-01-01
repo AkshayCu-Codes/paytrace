@@ -7,6 +7,7 @@ public record DailyReport(
         String currency,
         long paymentsCents,
         long refundsCents,
+        long chargebacksCents,
         long feesCents,
         long paidOutCents) {
 
@@ -14,7 +15,7 @@ public record DailyReport(
 
     /** What the merchant should receive for the day. */
     public long getExpectedPayoutCents() {
-        return paymentsCents - refundsCents - feesCents;
+        return paymentsCents - refundsCents - chargebacksCents - feesCents;
     }
 
     public long getDifferenceCents() {

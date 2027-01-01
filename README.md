@@ -109,6 +109,7 @@ React page <- API <- causes and messages <- matching deposits to sales <------+
 **Stack:** Java 21, Spring Boot, Kafka, PostgreSQL, Flyway, Claude API, React, TypeScript. Tests are in Kotlin.
 
 - **Matching:** a deposit can arrive up to 7 days after the sales and cover up to 4 trading days. Exact matches are made first, so one wrong deposit does not disturb the right ones.
+- **Chargebacks:** a disputed sale and its fee are both taken off the payout due. The fee can be larger than the sale.
 - **Duplicates:** the same file row always gets the same event ID, and that ID is the primary key. Uploading a file twice, or receiving a Kafka message twice, counts each sale once.
 - **Bad data:** unreadable rows are listed with their line number and left out. Invalid Kafka messages go to `payment-events-dlt`.
 - **Monitoring:** counts of recorded, skipped and rejected events, request times and Kafka lag are at `/actuator/prometheus` on port 8081, which is not open to visitors.
@@ -154,6 +155,6 @@ docker compose -p paytrace-load -f compose.yaml -f loadtest/compose.yaml down -v
 - This is a personal project, and it has not had an outside security review.
 - Email addresses are not verified, and a forgotten password cannot be reset, because the app does not send email.
 - Everything runs on one server, so the site is down while that server is down. Backups are not automatic.
-- Chargebacks, refunds with fees, and Excel files are not supported.
+- Refunds with fees, chargebacks that are paid back after a dispute, and Excel files are not supported.
 - Deleted records leave the database at once. Copies in Kafka are cleared automatically, normally within two days.
 - Questions, amounts and dates sent to the AI are kept by Anthropic for 30 days.

@@ -9,7 +9,7 @@ const steps: Record<Source, { title: string; help: string; fields: Field[] }> = 
     help: 'Download a transaction or sales report as CSV from your card provider’s website. It should list every sale and its fee.',
     fields: [
       { key: 'date', label: 'Date', needed: true }, { key: 'amount', label: 'Amount before fees', needed: true }, { key: 'fee', label: 'Fee' },
-      { key: 'type', label: 'Sale or refund' }, { key: 'status', label: 'Successful or failed' }, { key: 'reference', label: 'Transaction ID' },
+      { key: 'type', label: 'Sale, refund or chargeback' }, { key: 'status', label: 'Successful or failed' }, { key: 'reference', label: 'Transaction ID' },
       { key: 'currency', label: 'Currency' },
     ],
   },
@@ -45,7 +45,7 @@ export default function Import({ onDone }: { onDone: () => void }) {
 }
 
 function Summary({ source, result: r }: { source: Source; result: Imported }) {
-  const what = source === 'SALES' ? 'sales and refunds' : 'deposits'
+  const what = source === 'SALES' ? 'transactions' : 'deposits'
   return (
     <p className="checked">
       Added {r.added} {what}.{r.alreadyThere > 0 && ` ${r.alreadyThere} were already here, so they were not counted twice.`}
@@ -143,7 +143,7 @@ function Step({ source, onImported }: { source: Source; onImported: (r: Imported
               <tbody>
                 {preview.examples.map((e, i) => (
                   <tr key={i}>
-                    <td>{longDate(e.date)}</td><td>{{ PAYMENT: 'Sale', REFUND: 'Refund', PAYOUT: 'Deposit' }[e.type]}</td>
+                    <td>{longDate(e.date)}</td><td>{{ PAYMENT: 'Sale', REFUND: 'Refund', CHARGEBACK: 'Chargeback', PAYOUT: 'Deposit' }[e.type]}</td>
                     <td>{money(e.amountCents, e.currency)}</td>{source === 'SALES' && <td>{money(e.feeCents, e.currency)}</td>}
                   </tr>
                 ))}
@@ -159,7 +159,7 @@ function Step({ source, onImported }: { source: Source; onImported: (r: Imported
           )}
           <button className="main" disabled={busy || !ready || !preview.ready}
             onClick={() => run(async () => onImported(await importFile(file!, source, provider, m)))}>
-            {busy ? 'Working…' : `Add ${preview.ready} ${source === 'SALES' ? 'sales and refunds' : 'deposits'}`}
+            {busy ? 'Working…' : `Add ${preview.ready} ${source === 'SALES' ? 'transactions' : 'deposits'}`}
           </button>
         </>
       )}

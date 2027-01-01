@@ -37,6 +37,7 @@ public class LedgerRepository {
                 SELECT business_date, currency,
                        COALESCE(SUM(amount_cents) FILTER (WHERE type = 'PAYMENT'), 0) AS payments_cents,
                        COALESCE(SUM(amount_cents) FILTER (WHERE type = 'REFUND'), 0)  AS refunds_cents,
+                       COALESCE(SUM(amount_cents) FILTER (WHERE type = 'CHARGEBACK'), 0) AS chargebacks_cents,
                        SUM(fee_cents)                                                 AS fees_cents,
                        COALESCE(SUM(amount_cents) FILTER (WHERE type = 'PAYOUT'), 0)  AS paid_out_cents
                 FROM ledger_entry
@@ -50,6 +51,7 @@ public class LedgerRepository {
                         rs.getString("currency"),
                         rs.getLong("payments_cents"),
                         rs.getLong("refunds_cents"),
+                        rs.getLong("chargebacks_cents"),
                         rs.getLong("fees_cents"),
                         rs.getLong("paid_out_cents")))
                 .list();

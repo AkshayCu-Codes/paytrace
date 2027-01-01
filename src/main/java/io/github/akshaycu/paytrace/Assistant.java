@@ -38,11 +38,11 @@ class Assistant {
         public boolean onlyProblems;
     }
 
-    record Payout(LocalDate from, LocalDate to, String sales, String refunds, String fees, String due, String received, String difference,
-                  Settlement.Status status, String cause) {}
+    record Payout(LocalDate from, LocalDate to, String sales, String refunds, String chargebacks, String fees, String due,
+                  String received, String difference, Settlement.Status status, String cause) {}
 
-    record Total(String currency, String sales, String refunds, String fees, String due, String received, String tooLittle, String tooMuch,
-                 int payoutPeriods, int problems) {}
+    record Total(String currency, String sales, String refunds, String chargebacks, String fees, String due, String received,
+                 String tooLittle, String tooMuch, int payoutPeriods, int problems) {}
 
     private static final String INSTRUCTIONS = """
             You help the owner of a small shop understand their card takings. They are not an accountant.
@@ -122,7 +122,8 @@ class Assistant {
 
     private static Payout payout(Overview.Row r) {
         String c = r.currency();
-        return new Payout(r.from(), r.to(), Money.format(r.paymentsCents(), c), Money.format(r.refundsCents(), c), Money.format(r.feesCents(), c),
+        return new Payout(r.from(), r.to(), Money.format(r.paymentsCents(), c), Money.format(r.refundsCents(), c),
+                Money.format(r.chargebacksCents(), c), Money.format(r.feesCents(), c),
                 Money.format(r.dueCents(), c), Money.format(r.receivedCents(), c), Money.format(r.differenceCents(), c), r.status(), r.result().explanation());
     }
 
@@ -136,6 +137,7 @@ class Assistant {
             totals.add(new Total(c,
                     Money.format(own.stream().mapToLong(Overview.Row::paymentsCents).sum(), c),
                     Money.format(own.stream().mapToLong(Overview.Row::refundsCents).sum(), c),
+                    Money.format(own.stream().mapToLong(Overview.Row::chargebacksCents).sum(), c),
                     Money.format(own.stream().mapToLong(Overview.Row::feesCents).sum(), c),
                     Money.format(own.stream().mapToLong(Overview.Row::dueCents).sum(), c),
                     Money.format(own.stream().mapToLong(Overview.Row::receivedCents).sum(), c),

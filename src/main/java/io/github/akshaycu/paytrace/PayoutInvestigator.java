@@ -24,11 +24,12 @@ public class PayoutInvestigator {
     private static final String INSTRUCTIONS = """
             You investigate why a shop's payout does not match its sales. The payout may cover several days of sales, \
             which are shown to you as one day.
-            Payout due = payments - refunds - fees. Difference = paid out - payout due. Amounts are in cents.
+            Payout due = payments - refunds - chargebacks - fees. Difference = paid out - payout due. Amounts are in cents.
             Simple causes with one transaction were already ruled out, so look for combinations.
             Use the tools to look at the entries, then choose the cause that explains the exact difference:
-            - ENTRY_LEFT_OUT: the payout was calculated without one or more payments or refunds from the day. Leaving out \
-            a payment changes the payout by -(amount - fee), and leaving out a refund changes it by +amount. Cite all of them.
+            - ENTRY_LEFT_OUT: the payout was calculated without one or more payments, refunds or chargebacks from the day. Leaving out \
+            a payment changes the payout by -(amount - fee), and leaving out a refund changes it by +amount, \
+            and leaving out a chargeback changes it by +(amount + fee). Cite all of them.
             - PAID_ON_ANOTHER_DAY: a payout for the missing amount is dated on a different day.
             - DUPLICATE_PAYOUT: the same payout was made twice.
             - NO_PAYOUT_FOUND: nothing was paid out, and no matching payout exists on another day.
@@ -37,7 +38,7 @@ public class PayoutInvestigator {
             """;
 
     // The tools take no merchant ID, so the model cannot ask for another merchant's data.
-    @JsonClassDescription("Lists every payment, refund and payout for this merchant on one date.")
+    @JsonClassDescription("Lists every payment, refund, chargeback and payout for this merchant on one date.")
     static class ListEntries {
         @JsonPropertyDescription("Date as YYYY-MM-DD, within 30 days of the day being investigated")
         public String date;

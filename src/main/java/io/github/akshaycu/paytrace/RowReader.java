@@ -57,9 +57,15 @@ final class RowReader {
         boolean negative = Money.parse(row.get(m.amount())) < 0;
         String type = row.get(m.type()).toLowerCase(Locale.ENGLISH).replace('_', ' ');
         if (type.isEmpty()) return negative ? PaymentEvent.Type.REFUND : PaymentEvent.Type.PAYMENT;
+        if (type.contains("chargeback") || type.contains("dispute")) {
+            // This money comes back to the shop, so counting it as a chargeback would take it away twice.
+            if ((type + " " + status).matches(".*(revers|refund|return|recover|\\bwon\\b).*")) {
+                throw new IllegalArgumentException("Chargebacks that were paid back are not supported yet");
+            }
+            return PaymentEvent.Type.CHARGEBACK;
+        }
         // The bank statement shows what really arrived, so the provider's own payout rows are not used.
         if (type.matches(".*(payout|transfer|deposit|withdrawal).*")) return null;
-        if (type.contains("chargeback") || type.contains("dispute")) throw new IllegalArgumentException("Chargebacks are not supported yet");
         if (type.contains("refund")) return PaymentEvent.Type.REFUND;
         if (type.matches(".*(payment|charge|sale|purchase|card).*") && !type.contains("fee")) {
             if (negative) throw new IllegalArgumentException("A sale has a negative amount");
@@ -81,7 +87,7 @@ final class RowReader {
         String feeText = source == Source.SALES ? row.get(m.fee()) : "";
         long fee = feeText.isEmpty() ? 0 : Math.abs(Money.parse(feeText));
         if (type == PaymentEvent.Type.REFUND && fee != 0) throw new IllegalArgumentException("Refunds with a fee are not supported yet");
-        if (fee > amount) throw new IllegalArgumentException("The fee is larger than the amount");
+        if (type == PaymentEvent.Type.PAYMENT && fee > amount) throw new IllegalArgumentException("The fee is larger than the amount");
         LocalDate date = date(row.get(m.date()), m.dateOrder());
         String currency = row.get(m.currency()).toUpperCase(Locale.ENGLISH);
         if (currency.isEmpty()) currency = "EUR";

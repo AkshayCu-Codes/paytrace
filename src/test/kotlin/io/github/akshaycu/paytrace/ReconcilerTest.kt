@@ -57,6 +57,20 @@ class ReconcilerTest {
     }
 
     @Test
+    fun `takes a chargeback and its fee off the payout`() {
+        val sales = arrayOf(sale(1, 12_000, 204), sale(1, 6_000, 102))
+        val chargeback = entry(Type.CHARGEBACK, 1, 2_500, 1_500)
+        assertEquals(listOf("1-1 MATCHED"), statuses(*sales, chargeback, deposit(2, 13_694)))
+        assertEquals(listOf(Cause.CHARGEBACK_TAKEN_TWICE), causes(*sales, chargeback, deposit(2, 9_694)))
+        assertEquals(listOf(Cause.ENTRY_LEFT_OUT), causes(*sales, chargeback, deposit(2, 17_694)))
+    }
+
+    @Test
+    fun `carries a chargeback larger than the day's sales into the next payout`() {
+        assertEquals(listOf("1-2 MATCHED"), statuses(sale(1, 1_000), entry(Type.CHARGEBACK, 1, 2_000, 1_500), sale(2, 9_000), deposit(3, 6_500)))
+    }
+
+    @Test
     fun `keeps a deposit that fits nothing`() {
         val odd = deposit(2, 90_000)
         val result = Reconciler.reconcile("EUR", listOf(sale(1, 1_000), odd))

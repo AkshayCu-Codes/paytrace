@@ -10,7 +10,8 @@ public record Finding(
         @JsonPropertyDescription("eventId of every ledger entry that supports the cause") List<String> evidence) {
 
     public enum Cause {
-        NO_PAYOUT_FOUND, PAID_ON_ANOTHER_DAY, DUPLICATE_PAYOUT, ENTRY_LEFT_OUT, REFUND_TAKEN_TWICE, FEES_TAKEN_TWICE, UNKNOWN
+        NO_PAYOUT_FOUND, PAID_ON_ANOTHER_DAY, DUPLICATE_PAYOUT, ENTRY_LEFT_OUT, REFUND_TAKEN_TWICE, CHARGEBACK_TAKEN_TWICE,
+        FEES_TAKEN_TWICE, UNKNOWN
     }
 
     boolean explains(DailyReport day, List<LedgerEntry> cited, List<LedgerEntry> window) {
@@ -37,6 +38,8 @@ public record Finding(
                     && cited.stream().mapToLong(LedgerEntry::netCents).sum() == -difference;
             case REFUND_TAKEN_TWICE -> cited.size() == 1 && cited.getFirst().type() == PaymentEvent.Type.REFUND
                     && cited.getFirst().businessDate().equals(date) && cited.getFirst().amountCents() == -difference;
+            case CHARGEBACK_TAKEN_TWICE -> cited.size() == 1 && cited.getFirst().type() == PaymentEvent.Type.CHARGEBACK
+                    && cited.getFirst().businessDate().equals(date) && cited.getFirst().netCents() == difference;
             case FEES_TAKEN_TWICE -> day.feesCents() > 0 && day.feesCents() == -difference;
             case UNKNOWN -> false;
         };
