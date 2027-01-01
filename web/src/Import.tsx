@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { importFile, longDate, money, previewFile, type Imported, type Mapping, type Preview, type Source } from './api'
 
 type Field = { key: Exclude<keyof Mapping, 'dateOrder'>; label: string; needed?: boolean }
@@ -60,6 +60,7 @@ function Step({ source, onImported }: { source: Source; onImported: (r: Imported
   const [file, setFile] = useState<File>()
   const [preview, setPreview] = useState<Preview>()
   const [provider, setProvider] = useState('')
+  const [checked, setChecked] = useState('') // the provider name that the preview was made with
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -84,16 +85,40 @@ function Step({ source, onImported }: { source: Source; onImported: (r: Imported
       const found = await previewFile(chosen, source, provider)
       setPreview(found)
       setProvider(found.provider)
+      setChecked(found.provider)
     })
   }
 
-  const change = (mapping: Mapping, payer = provider) => run(async () => {
-    const next = await previewFile(file!, source, payer, mapping)
+  const change = (mapping: Mapping) => run(async () => {
+    const next = await previewFile(file!, source, provider, mapping)
     setPreview({ ...next, foundBy: preview!.foundBy })
+    setChecked(provider)
   })
 
   const m = preview?.mapping
   const ready = !!m && step.fields.every(f => !f.needed || m[f.key]) && (source === 'SALES' || !!provider.trim())
+  const current = ready && provider === checked
+
+  // Looks for the provider's deposits shortly after the last key press.
+  useEffect(() => {
+    if (!file || !preview || !ready || busy || provider === checked) return
+    let outdated = false
+    const timer = setTimeout(async () => {
+      try {
+        const next = await previewFile(file, source, provider, preview.mapping)
+        if (outdated) return
+        setPreview({ ...next, foundBy: preview.foundBy })
+        setChecked(provider)
+        setError('')
+      } catch (e) {
+        if (!outdated) setError((e as Error).message)
+      }
+    }, 400)
+    return () => {
+      outdated = true
+      clearTimeout(timer)
+    }
+  }, [file, source, preview, provider, checked, ready, busy])
 
   return (
     <section className="step">
@@ -113,30 +138,31 @@ function Step({ source, onImported }: { source: Source; onImported: (r: Imported
               : 'These columns are not familiar. Choose what each one holds.'}
           </p>
           <div className="fields">
+            {source === 'BANK' && (
+              <label className="wide">
+                <b>Card provider’s name</b>
+                <input value={provider} placeholder="For example, SumUp" autoComplete="off" aria-invalid={!provider.trim()} onChange={e => setProvider(e.target.value)} />
+                <small>As your bank statement writes it. Deposits are found as you type.</small>
+              </label>
+            )}
             {step.fields.map(f => (
               <label key={f.key}>
-                {f.label}{!f.needed && ' (optional)'}
-                <select value={m[f.key] ?? ''} disabled={busy} onChange={e => change({ ...m, [f.key]: e.target.value || null })}>
+                <span><b>{f.label}</b>{!f.needed && ' (optional)'}</span>
+                <select value={m[f.key] ?? ''} disabled={busy} aria-invalid={!!f.needed && !m[f.key]} onChange={e => change({ ...m, [f.key]: e.target.value || null })}>
                   <option value="">{f.needed ? 'Choose a column' : 'Not in this file'}</option>
                   {preview.columns.map(c => <option key={c}>{c}</option>)}
                 </select>
               </label>
             ))}
             <label>
-              Dates are written
+              <b>Dates are written</b>
               <select value={m.dateOrder} disabled={busy} onChange={e => change({ ...m, dateOrder: e.target.value as Mapping['dateOrder'] })}>
                 <option value="DAY_FIRST">Day first, as in Ireland</option>
                 <option value="MONTH_FIRST">Month first, as in the US</option>
               </select>
             </label>
-            {source === 'BANK' && (
-              <label>
-                Card provider’s name in the statement
-                <input value={provider} placeholder="For example, SumUp" onChange={e => setProvider(e.target.value)} onBlur={() => ready && change(m)} />
-              </label>
-            )}
           </div>
-          {preview.examples.length > 0 && (
+          {ready && preview.examples.length > 0 && (
             <table>
               <caption>First rows, as PayTrace reads them</caption>
               <thead><tr><th>Date</th><th>Kind</th><th>Amount</th>{source === 'SALES' && <th>Fee</th>}</tr></thead>
@@ -150,16 +176,17 @@ function Step({ source, onImported }: { source: Source; onImported: (r: Imported
               </tbody>
             </table>
           )}
-          {ready && !busy && preview.ready === 0 && <p className="alert">No {source === 'SALES' ? 'sales' : 'deposits from this provider'} were found. Check the choices above.</p>}
+          {current && !busy && preview.ready === 0 && <p className="alert">No {source === 'SALES' ? 'sales' : 'deposits from this provider'} were found. Check the choices above.</p>}
           {preview.problemCount > 0 && (
             <details>
               <summary>{preview.problemCount} rows cannot be read and will be left out</summary>
               <ul>{preview.problems.map(p => <li key={p.line}>Line {p.line}: {p.reason}</li>)}</ul>
             </details>
           )}
-          <button className="main" disabled={busy || !ready || !preview.ready}
+          <button className="main" disabled={busy || !current || !preview.ready}
             onClick={() => run(async () => onImported(await importFile(file!, source, provider, m)))}>
-            {busy ? 'Working…' : `Add ${preview.ready} ${source === 'SALES' ? 'transactions' : 'deposits'}`}
+            {busy ? 'Working…' : !ready ? 'Fill in the marked fields' : !current ? 'Looking for deposits…'
+              : `Add ${preview.ready} ${source === 'SALES' ? 'transactions' : 'deposits'}`}
           </button>
         </>
       )}
