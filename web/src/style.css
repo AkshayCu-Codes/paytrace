@@ -98,7 +98,7 @@ textarea { margin: .75rem 0 .5rem; font-size: .92rem; }
 .fields b { color: var(--ink); font-weight: 600; }
 .fields .wide { grid-column: 1 / -1; padding-bottom: 1.25rem; border-bottom: 1px solid var(--line); }
 .fields input, .fields select { min-height: 2.75rem; font-size: 1rem; color: var(--ink); }
-.fields select {
+.fields select, .range select {
   appearance: none; padding-right: 2.25rem; text-overflow: ellipsis; cursor: pointer;
   background: var(--paper) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8' fill='none' stroke='%2351645b' stroke-width='2'%3E%3Cpath d='m1 1 5 5 5-5'/%3E%3C/svg%3E") right .8rem center / .75rem no-repeat;
 }
@@ -141,3 +141,6 @@ footer.bar nav { gap: 1.25rem; }
 .text h2 { margin-top: 2rem; }
 .text li { margin-bottom: .5rem; }
 .work.alone { grid-template-columns: minmax(0, 44rem); }
+.range { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; }
+.range span { font-weight: 600; }
+.range select { width: auto; max-width: 100%; min-height: 2.75rem; }

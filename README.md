@@ -50,6 +50,20 @@ You need JDK 21 or later, Maven and Node.js. Docker is not needed.
 
 3. Choose **Try it with a sample café**, or create an account. The made-up files contain five payout problems, and one of them needs the AI. The files are in [web/public/samples](web/public/samples).
 
+### Demo with a real bakery's sales
+
+The sample can also use real sales from a [French bakery](https://www.kaggle.com/datasets/matthieugimbert/french-bakery-daily-sales), for a period from 1 week to 3 months. Only the sales are real. Which ones were paid by card, the fees, the payouts and the bank lines are simulated, with one to five planted mistakes. PayTrace finds all of them in every period and reports nothing else.
+
+The sales belong to their authors, so they are not in this repository. To build the demo on your own computer, you need Python:
+
+```bash
+pip install kagglehub
+python -c "import kagglehub; print(kagglehub.dataset_download('matthieugimbert/french-bakery-daily-sales'))"
+python demo/build-bakery-demo.py "<the folder it prints>/Bakery sales.csv"
+```
+
+Without these files, the page offers the made-up café.
+
 The AI is off by default, because each request is paid. To use it, run these before step 1:
 
 ```bash
