@@ -90,6 +90,7 @@ React page <- API <- causes and messages <- matching deposits to sales <------+
 - **Matching:** a deposit can arrive up to 7 days after the sales and cover up to 4 trading days. Exact matches are made first, so one wrong deposit does not disturb the right ones.
 - **Duplicates:** the same file row always gets the same event ID, and that ID is the primary key. Uploading a file twice, or receiving a Kafka message twice, counts each sale once.
 - **Bad data:** unreadable rows are listed with their line number and left out. Invalid Kafka messages go to `payment-events-dlt`.
+- **Monitoring:** counts of recorded, skipped and rejected events, request times and Kafka lag are at `/actuator/prometheus` on port 8081, which is not open to visitors.
 - **Money:** amounts are whole cents in a `long`, never floating point.
 
 ## Accounts and security

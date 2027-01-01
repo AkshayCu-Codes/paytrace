@@ -35,7 +35,7 @@ class SecurityConfig {
                         .requestMatchers("/api/session").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/account", "/api/account/demo").permitAll()
                         .requestMatchers("/api/**").authenticated()
-                        .requestMatchers("/actuator/health").permitAll()
+                        .requestMatchers("/actuator/health", "/actuator/prometheus").permitAll() // on the private management port
                         .requestMatchers("/actuator/**").denyAll()
                         .anyRequest().permitAll()) // the page itself
                 .csrf(c -> c.csrfTokenRepository(csrfCookie).csrfTokenRequestHandler(csrfHeader))

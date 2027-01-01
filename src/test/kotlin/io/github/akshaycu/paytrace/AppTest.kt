@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.sun.net.httpserver.HttpServer
 import org.junit.jupiter.api.BeforeEach
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.autoconfigure.actuate.observability.AutoConfigureObservability
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.test.context.TestConfiguration
 import org.springframework.boot.test.web.client.TestRestTemplate
@@ -23,6 +24,7 @@ import java.util.UUID
 import kotlin.random.Random
 
 /** Runs the real application with a real database and Kafka. Only Claude is replaced. */
+@AutoConfigureObservability(tracing = false)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Import(FakeClaude.Config::class)
 abstract class AppTest {
@@ -45,7 +47,7 @@ abstract class AppTest {
         @JvmStatic
         @DynamicPropertySource
         fun services(registry: DynamicPropertyRegistry) =
-            (LocalServices.properties + ("paytrace.ai.enabled" to "true")).forEach { (name, value) -> registry.add(name) { value } }
+            (LocalServices.properties + mapOf("paytrace.ai.enabled" to "true", "management.server.port" to "0")).forEach { (name, value) -> registry.add(name) { value } }
     }
 }
 

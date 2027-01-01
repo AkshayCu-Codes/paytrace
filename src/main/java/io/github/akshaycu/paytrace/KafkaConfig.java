@@ -1,6 +1,7 @@
 package io.github.akshaycu.paytrace;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.validation.ConstraintViolationException;
 import java.time.Duration;
 import org.apache.kafka.clients.admin.NewTopic;
@@ -37,8 +38,13 @@ public class KafkaConfig {
 
     /** Retries temporary failures three times. Bad messages go straight to the dead-letter topic. */
     @Bean
-    DefaultErrorHandler errorHandler(KafkaTemplate<String, String> kafka) {
-        var handler = new DefaultErrorHandler(new DeadLetterPublishingRecoverer(kafka), new FixedBackOff(1000, 3));
+    DefaultErrorHandler errorHandler(KafkaTemplate<String, String> kafka, MeterRegistry metrics) {
+        var deadLetters = new DeadLetterPublishingRecoverer(kafka);
+        var rejected = metrics.counter("paytrace.events", "result", "rejected");
+        var handler = new DefaultErrorHandler((message, error) -> {
+            deadLetters.accept(message, error);
+            rejected.increment();
+        }, new FixedBackOff(1000, 3));
         handler.addNotRetryableExceptions(JsonProcessingException.class, ConstraintViolationException.class);
         return handler;
     }

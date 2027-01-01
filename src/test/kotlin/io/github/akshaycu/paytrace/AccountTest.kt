@@ -50,12 +50,11 @@ class AccountTest @Autowired constructor(
     @Test
     fun `nothing about a shop can be reached without logging in`() {
         val stranger = visitor()
-        listOf("/api/shop/overview", "/api/shop/report?from=2026-12-01&to=2026-12-31", "/api/merchants/$merchant/overview", "/actuator/env", "/actuator/prometheus")
+        listOf("/api/shop/overview", "/api/shop/report?from=2026-12-01&to=2026-12-31", "/api/merchants/$merchant/overview", "/actuator/env")
             .forEach { assertEquals(HttpStatus.UNAUTHORIZED, stranger.http.getForEntity(it, String::class.java).statusCode, it) }
         listOf("/api/shop/imports", "/api/shop/questions", "/api/shop/investigations")
             .forEach { assertEquals(HttpStatus.UNAUTHORIZED, stranger.post(it).statusCode, it) }
         assertEquals(HttpStatus.UNAUTHORIZED, stranger.delete("/api/account"))
-        assertEquals(HttpStatus.OK, stranger.http.getForEntity("/actuator/health", String::class.java).statusCode)
     }
 
     @Test

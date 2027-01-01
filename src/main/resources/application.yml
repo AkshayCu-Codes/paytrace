@@ -25,7 +25,9 @@ paytrace:
     enabled: ${PAYTRACE_AI:false}   # each use is a paid request, so it must be switched on
     daily-per-shop: ${AI_DAILY_PER_SHOP:20}
     daily-total: ${AI_DAILY_TOTAL:200}
-management.endpoints.web.exposure.include: health
+management:
+  endpoints.web.exposure.include: health,prometheus
+  server.port: ${MANAGEMENT_PORT:8081}   # kept apart from the site, so visitors cannot read the metrics
 server:
   address: ${BIND_ADDRESS:127.0.0.1}
   port: ${PORT:8080}
